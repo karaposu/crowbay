@@ -19,6 +19,17 @@ from services.notifier import get_notifier
 
 logger = logging.getLogger(__name__)
 
+
+def list_for_user(
+    db: Session, user_id: int, *, since_id: int = 0, limit: int = 20
+) -> list[Notification]:
+    """The owner of the notification-listing read: newest first, optionally only
+    rows newer than since_id (poll with the highest id you've seen)."""
+    q = db.query(Notification).filter(Notification.user_id == user_id)
+    if since_id:
+        q = q.filter(Notification.id > since_id)
+    return q.order_by(Notification.id.desc()).limit(limit).all()
+
 TASK_MATCHED = '🐦 New task for you: "{desc}" — earn {you_earn} USDT each. See /browse'
 JUMP_APPROVED = "✅ You were approved for task #{task_id}! Perform it and submit proof via /myjumps"
 JUMP_REJECTED = "❌ The Launcher declined your application for task #{task_id}."

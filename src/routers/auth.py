@@ -76,7 +76,7 @@ def verify_email(token: str = Query(...), db: Session = Depends(get_db)) -> dict
 def request_password_reset(body: PasswordResetRequest, db: Session = Depends(get_db)) -> dict:
     # Always 200 — response must not reveal whether the account exists.
     email = auth_service.normalize_email(body.email)
-    user = db.query(User).filter(User.email == email).first()
+    user = auth_service.get_user_by_email(db, email)
     if user is not None:
         emailer.send_password_reset_email(user.email, auth_service.create_pw_reset_token(user.id))
     return {"msg": "If the account exists, a reset email was sent"}

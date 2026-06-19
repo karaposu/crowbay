@@ -12,7 +12,7 @@ so both sides must import from here:
     gender             lowercase ("female", "male", ...)
 """
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from config import settings
 from db.base import utcnow
@@ -48,6 +48,17 @@ def load_snapshot(db: Session, user_id: int) -> dict[str, set[str]]:
     for field, value in rows:
         snapshot.setdefault(field, set()).add(value.strip().lower())
     return snapshot
+
+
+def list_user_verifications(db: Session, user_id: int) -> list[UserVerification]:
+    """The owner of the user-verifications read (verification_type eager-loaded
+    for display)."""
+    return (
+        db.query(UserVerification)
+        .options(joinedload(UserVerification.verification_type))
+        .filter(UserVerification.user_id == user_id)
+        .all()
+    )
 
 
 def grant_verified_attributes(

@@ -1,6 +1,7 @@
 # filepath: src/routers/phone.py
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from db.deps import get_db
@@ -38,8 +39,13 @@ def verify_code(
     request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
-    phone_service.verify_code(db, user, body.code)
+):
+    result = phone_service.verify_code(db, user, body.code)
+    if result is phone_service.VerifyResult.INVALID:
+        # Return (not raise) a 400 so get_db commits the attempt-counter
+        # increment on the normal path; raising would roll it back and defeat
+        # the brute-force cap.
+        return JSONResponse(status_code=400, content={"detail": "Invalid code"})
     audit.record(
         db,
         "auth.phone_verified",

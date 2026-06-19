@@ -94,6 +94,16 @@ class Settings(BaseSettings):
     # Mock-backend latency injection (ms) for the slow-backend simulation (§8).
     CLARIFIER_MOCK_LATENCY_MS: int = 0
 
+    # --- settlement / the money loop (launchable-MVP step 1) ---
+    # The backend that moves OUTWARD value when a task settles. The ledger,
+    # escrow-hold, release, and the exactly-once gate are SHARED across
+    # backends; only the final send differs (settlement-payout-refund finding).
+    # "off" = today's behaviour (tasks launch unfunded); "points" = the
+    # internal throwaway test currency, settles with no send; "real_crypto" =
+    # on-chain send (the coin — TON first, USDT later — is per-row in
+    # Payment.coin_ticker; the send itself lands with the TON rail, step 9).
+    SETTLEMENT_BACKEND: str = "off"  # "off" | "points" | "real_crypto"
+
     @model_validator(mode="after")
     def _clarifier_real_needs_credentials(self) -> "Settings":
         if self.CLARIFIER_BACKEND == "real" and not (

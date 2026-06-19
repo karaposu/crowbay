@@ -1,12 +1,13 @@
 # filepath: src/routers/users.py
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from db.deps import get_db
-from db.models import Notification, User, UserVerification
+from db.models import User
 from routers.deps import get_current_user
 from schemas.user import NotificationPrefs, NotificationRead, UserMe, VerificationSummary
+from services import attributes, notifications
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -17,13 +18,10 @@ def my_notifications(
     limit: int = Query(default=20, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> list[Notification]:
+):
     """The caller's notification ledger, newest first. Poll with since_id =
     highest id you've seen to fetch only what's new."""
-    q = db.query(Notification).filter(Notification.user_id == user.id)
-    if since_id:
-        q = q.filter(Notification.id > since_id)
-    return q.order_by(Notification.id.desc()).limit(limit).all()
+    return notifications.list_for_user(db, user.id, since_id=since_id, limit=limit)
 
 
 @router.post("/me/notifications", response_model=NotificationPrefs)
@@ -38,12 +36,7 @@ def set_notification_prefs(
 
 @router.get("/me", response_model=UserMe)
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> UserMe:
-    verifications = (
-        db.query(UserVerification)
-        .options(joinedload(UserVerification.verification_type))
-        .filter(UserVerification.user_id == user.id)
-        .all()
-    )
+    verifications = attributes.list_user_verifications(db, user.id)
     return UserMe(
         id=user.id,
         email=user.email,

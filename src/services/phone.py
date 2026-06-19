@@ -7,6 +7,7 @@ resend cooldown) so the SMS provider stays a dumb pipe — swapping Twilio
 for anything else never touches this logic.
 """
 
+import enum
 import hashlib
 import re
 import secrets
@@ -23,6 +24,20 @@ from services.sms import get_sms_backend
 _PHONE_RE = re.compile(r"^\+[0-9]{8,15}$")
 
 CODE_MESSAGE = "Your Crowdjump verification code: {code}"
+
+
+class VerifyResult(enum.Enum):
+    """A rejection that verify_code RETURNS instead of raising.
+
+    The invalid-code path increments the attempt counter, which MUST persist so
+    the brute-force cap accumulates across requests. Returning (not raising)
+    lets get_db commit the increment on the request's normal path; raising would
+    propagate to get_db's except-block and roll the increment back, defeating
+    the cap. Pure rejections that mutate nothing (expired / no-code / too-many /
+    phone-taken) still raise HTTPException — rolling those back is harmless.
+    """
+
+    INVALID = "invalid"
 
 
 def normalize_phone(raw: str) -> str:
@@ -85,7 +100,7 @@ def request_code(db: Session, user: User, raw_phone: str) -> None:
     get_sms_backend().send(phone, CODE_MESSAGE.format(code=code))
 
 
-def verify_code(db: Session, user: User, code: str) -> User:
+def verify_code(db: Session, user: User, code: str) -> "User | VerifyResult":
     challenge = (
         db.query(SmsVerification)
         .filter(SmsVerification.user_id == user.id, SmsVerification.verified_at.is_(None))
@@ -101,10 +116,11 @@ def verify_code(db: Session, user: User, code: str) -> User:
 
     if _hash_code(code.strip()) != challenge.code_hash:
         challenge.attempts += 1
-        # Commit NOW: the request session rolls back on exceptions, which
-        # would erase the attempt counter and defeat the attempt cap.
-        db.commit()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid code")
+        # RETURN (don't raise): the incremented counter must survive on the
+        # request's normal commit path so the brute-force cap accumulates across
+        # requests. Raising here would let get_db roll the increment back. The
+        # router maps INVALID -> a 400 response (also a non-raising path).
+        return VerifyResult.INVALID
 
     # final uniqueness guard (the unique constraint backstops races)
     taken = (

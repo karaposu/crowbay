@@ -113,9 +113,20 @@ def normalize_email(email: str) -> str:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
 
 
+def get_user_by_email(db: Session, email: str) -> User | None:
+    """The single owner of the user-by-email lookup. Expects a normalized email
+    (callers normalize via normalize_email first)."""
+    return db.query(User).filter(User.email == email).first()
+
+
+def get_user_by_telegram_id(db: Session, telegram_id: str) -> User | None:
+    """The single owner of the user-by-telegram-id lookup."""
+    return db.query(User).filter(User.telegram_id == telegram_id).first()
+
+
 def register_user(db: Session, email: str, password: str) -> User:
     email = normalize_email(email)
-    if db.query(User).filter(User.email == email).first():
+    if get_user_by_email(db, email):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email already registered")
     user = User(email=email, password_hash=hash_password(password))
     db.add(user)
@@ -125,7 +136,7 @@ def register_user(db: Session, email: str, password: str) -> User:
 
 def authenticate(db: Session, email: str, password: str) -> User:
     email = normalize_email(email)
-    user = db.query(User).filter(User.email == email).first()
+    user = get_user_by_email(db, email)
     # Same error for unknown user, wrong password, AND telegram-only accounts
     # (password_hash is None) — anything more specific enumerates accounts.
     if (
@@ -146,7 +157,7 @@ def bridge_telegram_user(
     router verifies the bridge secret before calling this.
     """
     tg_id = str(telegram_id)
-    user = db.query(User).filter(User.telegram_id == tg_id).first()
+    user = get_user_by_telegram_id(db, tg_id)
     created = False
     if user is None:
         user = User(telegram_id=tg_id, telegram_handle=telegram_handle)

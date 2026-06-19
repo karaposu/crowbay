@@ -2,7 +2,7 @@
 
 import enum
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String
 from sqlalchemy.orm import relationship
 
 from db.base import Base, utcnow
@@ -34,7 +34,11 @@ class Payment(Base):
 
     payment_type = Column(String(20), nullable=False)
     coin_ticker = Column(String(10), nullable=False, default="USDT")
-    amount = Column(Float, nullable=False)
+    # Exact decimal, not float — money math must not carry float rounding (the
+    # exactly-once settlement, step 4, relies on this). Numeric is exact on
+    # Postgres (production); SQLite dev/test stores it via float (a harmless
+    # SAWarning). 9 decimal places covers TON's nanoton.
+    amount = Column(Numeric(30, 9), nullable=False)
     status = Column(String(20), nullable=False, default=PaymentStatus.PENDING.value, index=True)
     tx_ref = Column(String(128), nullable=True)
 

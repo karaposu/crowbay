@@ -22,7 +22,7 @@ CLARIFIER_TOS_KILLED_ROWS is the per-row kill-switch.
 
 from dataclasses import dataclass, field
 
-CATALOG_VERSION = "1.3"
+CATALOG_VERSION = "1.4"
 
 # ToS-posture matrix v1 (ratified): category -> disposition.
 TOS_CATEGORIES = (

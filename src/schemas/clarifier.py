@@ -47,6 +47,69 @@ class NormalizedSlots(BaseModel):
     bound: str | None = None
 
 
+SlotSource = Literal["llm", "launcher"]
+
+
+class SlotView(BaseModel):
+    """One normal-form slot's EFFECTIVE value plus who chose it — the unit of
+    the single slot read-path (`services.clarifier.effective_slots`).
+
+    source="llm"      ⇒ the AI's value, unedited.
+    source="launcher" ⇒ the Launcher accepted/typed/kept it (a resolved
+                        question); `resolved` is True and the card folds it in
+                        as a ✓ line, `kind` records HOW (the §2.6 resolution).
+    """
+
+    value: str | list[str] | None = None
+    source: SlotSource = "llm"
+    resolved: bool = False
+    kind: str | None = None  # the resolution kind when source="launcher"
+
+
+def _as_str(value: str | list[str] | None) -> str | None:
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value) or None
+    return value
+
+
+class EffectiveSlots(BaseModel):
+    """The five normal-form slots as the read-contract sees them: the AI's
+    originals with the Launcher's recorded answers overlaid (catalog §6 output
+    contract). The card renderer, the blocking predicate, AND the approval-to-
+    task copy all read ONLY through this — so no code path can bind an un-merged
+    value (the "evil twin" is structurally impossible)."""
+
+    goal: SlotView = Field(default_factory=SlotView)
+    target: SlotView = Field(default_factory=SlotView)
+    actions: SlotView = Field(default_factory=SlotView)
+    end_state: SlotView = Field(default_factory=SlotView)
+    bound: SlotView = Field(default_factory=SlotView)
+
+    @classmethod
+    def from_llm(cls, slots: "NormalizedSlots") -> "EffectiveSlots":
+        """The no-resolution view: every slot is the AI's, source="llm"."""
+        return cls(
+            goal=SlotView(value=slots.goal),
+            target=SlotView(value=slots.target),
+            actions=SlotView(value=slots.actions),
+            end_state=SlotView(value=slots.end_state),
+            bound=SlotView(value=slots.bound),
+        )
+
+    def normalized(self) -> "NormalizedSlots":
+        """Flatten back to plain slots for the task copy at approval. actions
+        stays a list; the rest collapse to text."""
+        actions = self.actions.value
+        return NormalizedSlots(
+            goal=_as_str(self.goal.value),
+            target=_as_str(self.target.value),
+            actions=(actions if isinstance(actions, list)
+                     else [actions] if actions else []),
+            end_state=_as_str(self.end_state.value),
+            bound=_as_str(self.bound.value),
+        )
+
+
 class EntryResult(BaseModel):
     """One detection entry's judgment (LLM-emitted or code-executed)."""
 
@@ -100,23 +163,10 @@ class RunResult(BaseModel):
 # --- Card payload (catalog §5.2 zones; platform-neutral) ---
 
 DiffKind = Literal["replacement", "addition", "unchanged"]
-ChipKind = Literal["confirm", "select", "keep_original", "override", "action", "escape"]
-
-
-class CardDiff(BaseModel):
-    """One restatement fragment. The Launcher's original must be
-    reconstructible from the card alone (consent rule, catalog §5.2)."""
-
-    kind: DiffKind
-    slot: str  # which normal-form slot this fragment fills
-    text: str
-    original: str | None = None  # required when kind="replacement"
-
-    @model_validator(mode="after")
-    def _replacement_carries_original(self) -> "CardDiff":
-        if self.kind == "replacement" and not self.original:
-            raise ValueError("replacement diffs must carry the Launcher's original text")
-        return self
+ChipKind = Literal[
+    "confirm", "select", "keep_original", "override", "action", "escape",
+    "revert",  # drop a folded launcher answer, fall back to the AI's suggestion
+]
 
 
 class CardChip(BaseModel):
@@ -124,6 +174,40 @@ class CardChip(BaseModel):
     entry_code: str
     label: str
     value: dict | list | str | None = None
+
+
+class CardDiff(BaseModel):
+    """One restatement fragment. The Launcher's original must be
+    reconstructible from the card alone (consent rule, catalog §5.2).
+
+    The resolved-mark (`resolved` + `source` + `value` + `resolution_kind`) lets
+    a client render a folded answer richly and machine-read it, without parsing
+    `text`:
+    - `resolved` True ⇒ a FOLDED launcher answer (✓): the answered question
+      moved up into the draft.
+    - `source` says who chose the value (llm | launcher).
+    - `value` is the slot's structured value (str, or a list for actions),
+      separate from the human `text` ("Do: …") so clients can lay it out.
+    - `resolution_kind` records HOW a launcher answer was made (accepted-chip |
+      typed-answer | stet | override) — the suggestion-mode distinction.
+    - `chips` carry the mandatory "✏️ change / ↺ revert" affordance so a folded
+      answer is never un-editable (the fold-in tax)."""
+
+    kind: DiffKind
+    slot: str  # which normal-form slot this fragment fills
+    text: str
+    value: str | list[str] | None = None  # the slot's structured value
+    original: str | None = None  # required when kind="replacement"
+    resolved: bool = False  # a folded launcher answer, editable via chips
+    source: SlotSource = "llm"
+    resolution_kind: str | None = None  # how a launcher answer was made (§2.6)
+    chips: list[CardChip] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _replacement_carries_original(self) -> "CardDiff":
+        if self.kind == "replacement" and not self.original:
+            raise ValueError("replacement diffs must carry the Launcher's original text")
+        return self
 
 
 class CardItem(BaseModel):

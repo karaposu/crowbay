@@ -9,6 +9,13 @@ the `check_*` functions touch LangChain, and they lazy-import it so CI and
 the deterministic mock never need the dependency or an API key.
 """
 
+from services.prompts.case_files import (
+    CASE_FILES,
+    Case,
+    all_cases,
+    few_shot_block,
+    few_shots_for_prompt,
+)
 from services.prompts.clarification_prompts import (
     ATTRIBUTE_CODE_MAP,
     SEMANTIC_ATTRIBUTE_CHECKER,
@@ -20,19 +27,26 @@ from services.prompts.consumer_prompts import (
     CHANNEL_COMPOSITION_CODE_MAP,
     FULL_CONSUMER_PROMPT,
     ConsumerReport,
+    TaskProposals,
     consume_submission,
     to_llm_output,
 )
 
 __all__ = [
     "ATTRIBUTE_CODE_MAP",
+    "CASE_FILES",
     "CHANNEL_COMPOSITION_CODE_MAP",
     "FULL_CONSUMER_PROMPT",
     "SEMANTIC_ATTRIBUTE_CHECKER",
     "AttributeReport",
+    "Case",
     "ConsumerReport",
+    "TaskProposals",
+    "all_cases",
     "check_attributes",
     "consume_submission",
+    "few_shot_block",
+    "few_shots_for_prompt",
     "to_entry_results",
     "to_llm_output",
 ]

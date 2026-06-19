@@ -45,8 +45,9 @@ def test_catalog_version_pin_hard():
 
 
 def test_registry_mirrors_catalog_inventory():
-    """20 entries, 4 classes, unique codes, valid enums — catalog v1.3 §3/§4
-    (CJ-C5 joined composition at the ToS-posture ratification)."""
+    """20 entries, 4 classes, unique codes, valid enums — catalog §3/§4
+    (CJ-C5 joined composition at the ToS-posture ratification); the inventory is
+    unchanged at v1.4 (the fold-in change was §5 card spec only)."""
     entries = registry.entries_in_order()
     assert len(entries) == 20
     codes = [e.code for e in entries]

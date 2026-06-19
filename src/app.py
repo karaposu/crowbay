@@ -48,6 +48,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestIDMiddleware)
 
     from routers import auth as auth_router
+    from routers import clarifier as clarifier_router
     from routers import health as health_router
     from routers import phone as phone_router
     from routers import tasks as tasks_router
@@ -57,6 +58,8 @@ def create_app() -> FastAPI:
     app.include_router(auth_router.router)
     app.include_router(phone_router.router)
     app.include_router(users_router.router)
+    # clarifier before tasks: /tasks/drafts must match before /tasks/{task_id}
+    app.include_router(clarifier_router.router)
     app.include_router(tasks_router.router)
 
     @app.exception_handler(IntegrityError)

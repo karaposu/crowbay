@@ -25,7 +25,14 @@ from sqlalchemy.orm import Session
 from config import settings
 from db.base import utcnow
 from db.models import ClarifierRun, DetectionRecord, DraftStatus, TaskDraft
-from schemas.clarifier import EntryResult, LLMOutput, NormalizedSlots, RunResult
+from schemas.clarifier import (
+    EffectiveSlots,
+    EntryResult,
+    LLMOutput,
+    NormalizedSlots,
+    RunResult,
+    SlotView,
+)
 from services import audit
 from services import clarifier_registry as registry
 from services.clarifier_backend import ClarifierBackendError, get_backend
@@ -283,6 +290,13 @@ def run_clarifier(
 
     draft.status = _STATUS_BY_ARCHETYPE[archetype]
     db.flush()
+
+    # Compose and persist the card as shown (catalog §5.4 — the consent record).
+    # Deterministic, no LLM (services/clarifier_card.py). At creation there are
+    # no resolutions yet, so the live card == the run-time card. Preview line is
+    # added by the endpoint layer (§6), which has the audience count.
+    run.card_payload = build_live_card(run).model_dump()
+    db.flush()
     return run
 
 
@@ -308,3 +322,75 @@ def run_result(run: ClarifierRun) -> RunResult:
         worst_severity=worst,  # type: ignore[arg-type]
         archetype=archetype,  # type: ignore[arg-type]
     )
+
+
+# --- the slot read-contract (the evil-twin kill) ----------------------------
+# A resolution on one of these codes overlays the matching slot. goal (CJ-I1)
+# is foldable too (a kept/edited goal) though it is never a blocking question.
+_RESOLUTION_SLOT_CODES = {
+    "CJ-I1": "goal", "CJ-I2": "target", "CJ-I3": "actions",
+    "CJ-I4": "end_state", "CJ-I6": "bound",
+}
+
+
+def _slot_value_from_resolution(
+    slot: str, value: dict | list | str | None
+) -> str | list[str] | None:
+    """The slot value a resolution carries, or None when it is not a slot fill
+    (a dict-valued filter/transform choice is handled in its own zone, never
+    folded as a slot). Empty/whitespace text never folds — an empty answer must
+    not half-fill a slot while the question drops."""
+    if value is None or isinstance(value, dict):
+        return None
+    if slot == "actions":
+        if isinstance(value, list):
+            cleaned = [s for s in (str(v).strip() for v in value) if s]
+            return cleaned or None
+        text = str(value).strip()
+        return [text] if text else None
+    if isinstance(value, list):
+        return ", ".join(s for s in (str(v).strip() for v in value) if s) or None
+    return str(value).strip() or None
+
+
+def resolved_codes(run: ClarifierRun) -> set[str]:
+    """Entry codes the Launcher has recorded an answer for (a revert clears the
+    resolution, so a reverted code is absent — its question re-appears)."""
+    return {r.code for r in run.detections if r.resolution}
+
+
+def effective_slots(run: ClarifierRun) -> EffectiveSlots:
+    """The ONE slot read-path: the AI's slots with the Launcher's recorded
+    answers overlaid, each tagged with who chose it. Read by the card renderer,
+    the blocking predicate, and the approval-to-task copy — there is no other
+    path, so no code can bind an un-merged value (catalog §6 output contract)."""
+    base = NormalizedSlots.model_validate(run.normalized_slots or {})
+    slots = EffectiveSlots.from_llm(base)
+    for rec in run.detections:
+        slot = _RESOLUTION_SLOT_CODES.get(rec.code)
+        if slot is None or not rec.resolution:
+            continue
+        val = _slot_value_from_resolution(slot, rec.resolution_value)
+        if val is None:
+            continue
+        setattr(slots, slot, SlotView(
+            value=val, source="launcher", resolved=True, kind=rec.resolution))
+    return slots
+
+
+def build_live_card(run: ClarifierRun, *, preview_line: str | None = None):
+    """Rebuild the card from the run + recorded answers (NOT the stale persisted
+    blob). The single rendering path both clients and the audit snapshot share."""
+    from services.clarifier_card import build_card
+    return build_card(
+        run_result(run), slots=effective_slots(run),
+        resolved=resolved_codes(run), preview_line=preview_line,
+    )
+
+
+def unresolved_blocking(run: ClarifierRun) -> list[str]:
+    """The ONE blocking predicate (replaces the two that used to disagree). A
+    code blocks iff the live-rebuilt card still shows it as a blocking item —
+    so cta_locked and this list are the same card's items, by construction."""
+    card = build_live_card(run)
+    return sorted(i.entry_code for i in card.items if i.blocking)

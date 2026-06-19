@@ -47,10 +47,12 @@ class Task(Base):
     # normalized slots (actions, end_state, bound, target) copied from the
     # approved run at launch; null for tasks launched via direct POST /tasks.
     normalized_slots = Column(JSON, nullable=True)
-    # use_alter breaks the FK cycle tasks -> clarifier_runs -> task_drafts -> tasks
-    clarifier_run_id = Column(
-        Integer, ForeignKey("clarifier_runs.id", use_alter=True), nullable=True
-    )
+    # SOFT reference (no FK): the run is an audit/log artifact, the task is the
+    # real entity. A hard FK would (a) form a tasks↔runs↔drafts cycle and (b)
+    # block TTL cleanup of old runs that launched tasks point at. The binding
+    # output (normalized_slots) is COPIED onto the task, so the run need not
+    # outlive it.
+    clarifier_run_id = Column(Integer, nullable=True)
 
     # Persisted verbatim as submitted; structure per devdocs/filter_design.md.
     filters = Column(JSON, nullable=True)

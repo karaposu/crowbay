@@ -12,10 +12,12 @@ from schemas.task import (
     AudiencePreviewResponse,
     JumpRead,
     ParticipationRead,
+    ProofSubmitRequest,
     TaskCreate,
     TaskRead,
 )
 from services import audit, notifications
+from services import proofs as proof_service
 from services import tasks as task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -222,6 +224,30 @@ def forfeit(
         target_type="jump",
         target_id=jump.id,
         payload={"task_id": task.id},
+        request_id=_request_id(request),
+    )
+    return jump
+
+
+@router.post("/{task_id}/submit-proof", response_model=JumpRead)
+def submit_proof(
+    task_id: int,
+    body: ProofSubmitRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> JumpRead:
+    task = task_service.get_task(db, task_id)
+    jump = proof_service.submit_proof(
+        db, task, user, file_path=body.file_path, mime_type=body.mime_type
+    )
+    audit.record(
+        db,
+        "task.proof_submitted",
+        actor_id=user.id,
+        target_type="jump",
+        target_id=jump.id,
+        payload={"task_id": task.id, "status": jump.status},
         request_id=_request_id(request),
     )
     return jump

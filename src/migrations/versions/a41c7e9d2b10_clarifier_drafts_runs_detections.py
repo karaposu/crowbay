@@ -74,19 +74,16 @@ def upgrade() -> None:
         batch_op.create_index('ix_detection_records_code_result', ['code', 'result'], unique=False)
         batch_op.create_index(batch_op.f('ix_detection_records_run_id'), ['run_id'], unique=False)
 
+    # clarifier_run_id is a SOFT reference (no FK) — see db/models/task.py:
+    # avoids a tasks↔runs↔drafts cycle and keeps runs TTL-cleanable.
     with op.batch_alter_table('tasks', schema=None) as batch_op:
         batch_op.add_column(sa.Column('normalized_slots', sa.JSON(), nullable=True))
         batch_op.add_column(sa.Column('clarifier_run_id', sa.Integer(), nullable=True))
-        batch_op.create_foreign_key(
-            batch_op.f('fk_tasks_clarifier_run_id_clarifier_runs'),
-            'clarifier_runs', ['clarifier_run_id'], ['id'],
-        )
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     with op.batch_alter_table('tasks', schema=None) as batch_op:
-        batch_op.drop_constraint(batch_op.f('fk_tasks_clarifier_run_id_clarifier_runs'), type_='foreignkey')
         batch_op.drop_column('clarifier_run_id')
         batch_op.drop_column('normalized_slots')
 

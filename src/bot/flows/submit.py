@@ -16,6 +16,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot import keyboards, texts
+from bot.api_client import ApiClient
 from bot.flows.my_jumps import SUBMIT_PREFIX
 from config import settings
 
@@ -43,7 +44,7 @@ async def cb_submit(query: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.message(SubmitFlow.waiting_file, F.video | F.document)
-async def on_file(message: Message, state: FSMContext) -> None:
+async def on_file(message: Message, state: FSMContext, api: ApiClient) -> None:
     file = message.video or message.document
     size = file.file_size or 0
     limit_bytes = settings.TG_FILE_LIMIT_MB * 1024 * 1024
@@ -61,13 +62,26 @@ async def on_file(message: Message, state: FSMContext) -> None:
     task_id = data.get("task_id")
     await state.clear()
 
-    if not settings.PROOF_UPLOAD_ENABLED:
+    # The byte-free ingest needs the self-hosted gateway: in --local mode
+    # get_file downloads to the shared volume and returns a LOCAL path the
+    # backend reads (routes R1/R2/R5). Without it, keep the "received" stub.
+    if not (settings.PROOF_UPLOAD_ENABLED and settings.TELEGRAM_API_BASE):
         await message.answer(texts.SUBMIT_RECEIVED_STUB.format(task_id=task_id))
         return
 
-    # Verification component lands here: download via bot API / hand the
-    # file_id to the backend upload endpoint, flip jump to "submitted".
-    await message.answer(texts.SUBMIT_RECEIVED_STUB.format(task_id=task_id))
+    # R4 — the file path. Forward only the REFERENCE (the gateway's local path);
+    # the backend reads the bytes from the shared volume — the bot never handles
+    # them. API errors surface via the registered error_handler middleware.
+    tg_file = await message.bot.get_file(file.file_id)
+    await api.submit_proof(
+        message.from_user.id,
+        task_id,
+        file_path=tg_file.file_path,
+        mime_type=getattr(file, "mime_type", None),
+        file_size=size,
+        file_unique_id=file.file_unique_id,
+    )
+    await message.answer(texts.SUBMIT_DONE.format(task_id=task_id))
 
 
 @router.message(SubmitFlow.waiting_file)

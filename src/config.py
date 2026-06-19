@@ -32,9 +32,19 @@ class Settings(BaseSettings):
     # --- Telegram bot (separate process; the bot is a pure API client) ---
     BOT_TOKEN: str | None = None
     API_BASE_URL: str = "http://localhost:8000"
-    TG_FILE_LIMIT_MB: int = 20  # standard Bot API download cap; raise after self-hosting
+    TG_FILE_LIMIT_MB: int = 750  # max recording MB; sanity ceiling (gateway lifted the 20MB cap)
     # Proof uploads stay stubbed until the verification component lands.
     PROOF_UPLOAD_ENABLED: bool = False
+    # --- Self-hosted Telegram gateway (Local Bot API Server; docker-compose) ---
+    # Infra knobs for the co-located gateway (routes R1+R5). Both default to the
+    # current public-API behaviour; they are the wiring points the next routes use.
+    # The gateway URL the aiogram bot session points at (wired in bot/main.py,
+    # route R2). None = use the public Bot API (the default).
+    TELEGRAM_API_BASE: str | None = None
+    # Where the gateway writes downloaded files, as the BACKEND sees the shared
+    # volume; the backend reads proof bytes by the local path getFile returns in
+    # --local mode — consumed by the ingest path in route R4.
+    TG_BOT_API_FILE_DIR: str | None = None
 
     # --- email delivery ---
     EMAIL_BACKEND: str = "console"  # "console" (log only) | "smtp"

@@ -9,6 +9,13 @@
 > don't consume capacity, approval does. (2) `get_verified_user` exists but task routes currently
 > require only `get_current_user` — whether launching/jumping demands a verified email is an open
 > product call. (3) ruff: FastAPI's `Depends`/`Query`/`Security` declared immutable (B008).
+>
+> **Checklist synced to built state 2026-06-16.** All §1–§5 + lessons-learned boxes checked
+> (the one open item is the explicitly-deferred auth rate-limiting / token-revocation note in §3).
+> Downstream components now build on this backbone — matching/notifications, phone verification,
+> and the clarifier (`devdocs/scoped/be/clarifier/`) — and the project suite is at 168 tests, ruff
+> clean. The backbone's own scope is unchanged; only the additive migrations under
+> `src/migrations/versions/` have grown (phone, notifications, ToS category, clarifier tables).
 
 Bill of materials for the backbone component: the FastAPI application, authentication, and database layer that every other component (bot, escrow, verification pipeline, matching) plugs into. Estimated 3–5 days solo; effort noted per section.
 
@@ -36,7 +43,7 @@ Bill of materials for the backbone component: the FastAPI application, authentic
 
 ## 1. Scaffolding & config (~0.5 day)
 
-- [ ] Directory layout:
+- [x] Directory layout:
   ```
   src/
     app.py            # FastAPI factory: middleware, routers, exception handlers
@@ -53,72 +60,72 @@ Bill of materials for the backbone component: the FastAPI application, authentic
     services/         # auth.py, tasks.py — plain functions
     tests/
   ```
-- [ ] `requirements.txt`, minimal: fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic-settings, pyjwt, bcrypt (or passlib[bcrypt]), email-validator, pytest, httpx
-- [ ] `Settings` via pydantic-settings: `SECRET_KEY` (required — **fail at startup with a clear message**, not at request time), `DATABASE_URL`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`, `ENV`
-- [ ] `.env.example` committed; `.env` ignored; add `*.db` to `.gitignore` (the old `crowd.db` was committed with a user row in it)
-- [ ] Middleware: request-ID (keep the old pattern — it was fine), CORS restricted to localhost dev origins (the old list was another project's production domains)
-- [ ] Logging: stdlib config, console + optional file via settings; **never log passwords or tokens** (old code logged both at debug)
-- [ ] `Makefile` or `justfile`: `run`, `test`, `migrate`, `makemigration`, `seed`
+- [x] `requirements.txt`, minimal: fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic-settings, pyjwt, bcrypt (or passlib[bcrypt]), email-validator, pytest, httpx
+- [x] `Settings` via pydantic-settings: `SECRET_KEY` (required — **fail at startup with a clear message**, not at request time), `DATABASE_URL`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`, `ENV`
+- [x] `.env.example` committed; `.env` ignored; add `*.db` to `.gitignore` (the old `crowd.db` was committed with a user row in it)
+- [x] Middleware: request-ID (keep the old pattern — it was fine), CORS restricted to localhost dev origins (the old list was another project's production domains)
+- [x] Logging: stdlib config, console + optional file via settings; **never log passwords or tokens** (old code logged both at debug)
+- [x] `Makefile` or `justfile`: `run`, `test`, `migrate`, `makemigration`, `seed`
 
 ## 2. Database layer (~1–1.5 days)
 
-- [ ] `engine.py`: engine from `Settings.DATABASE_URL`, absolute path resolution (the old relative path silently created an empty second DB), `check_same_thread=False`, WAL mode for SQLite
-- [ ] `base.py`: `DeclarativeBase` with naming conventions (named FKs/uniques/indexes so Alembic diffs stay clean)
-- [ ] `deps.py`: yield-session dependency — commit on success, rollback on exception, always close
-- [ ] Alembic init wired to the same Base/engine; initial migration generates the full schema
-- [ ] Models:
-  - [ ] `User` — email (unique), password_hash, telegram_id/handle, created_at, `is_email_verified` (**fix the `is_eamil_verified` typo in the port**), demographic columns stay OUT of users (they live in `verification_data`)
-  - [ ] `Task` — owner FK, desc, total_budget, you_earn, num_jumpers, status (enum: draft/open/full/completed/cancelled/disputed), partition_deadline, submission_deadline, category, `accept_jumpers_manually`, `launcher_review`, **`filters` JSON column** (persisted verbatim per `devdocs/filter_design.md` — the old model silently dropped filters), `operation_requirements`/`other_requirements` JSON
-  - [ ] `Jump` (task participation — the table the old schema never had) — task FK + jumper FK (unique together), status (enum: jumped/approved/submitted/verified/rejected/forfeited), timestamps per transition
-  - [ ] `Payment` — ledger rows: user FK, optional task FK, type (deposit/withdrawal/escrow_hold/payout/commission), coin_ticker, amount, status, tx reference, created_at (escrow *logic* is the payments BOM; the table lands here so FKs exist)
-  - [ ] Verification tables — port the 8 tables from `depricated_src/db/models/verification.py`: ProofType, VerificationType, VerificationProofRequirement, UserProof, UserVerification, VerificationProofUsage, VerificationData, VerificationHistory; keep indexes; swap `datetime.utcnow` for tz-aware
-  - [ ] `AuditEvent` — single table per the event-based audit concept: event_type, actor_id, target ids, JSON payload, created_at, indexed on (event_type, created_at) and actor (the old `logs.py` had its own orphaned Base — don't repeat that)
-- [ ] `seed.py`: MVP reference rows — proof_types (government_id_photo, selfie_video), verification_types (basic_identity, age, gender, location) + their proof requirements
-- [ ] Sanity check: `alembic upgrade head` + seed on a fresh checkout produces a working DB with zero manual steps
+- [x] `engine.py`: engine from `Settings.DATABASE_URL`, absolute path resolution (the old relative path silently created an empty second DB), `check_same_thread=False`, WAL mode for SQLite
+- [x] `base.py`: `DeclarativeBase` with naming conventions (named FKs/uniques/indexes so Alembic diffs stay clean)
+- [x] `deps.py`: yield-session dependency — commit on success, rollback on exception, always close
+- [x] Alembic init wired to the same Base/engine; initial migration generates the full schema
+- [x] Models:
+  - [x] `User` — email (unique), password_hash, telegram_id/handle, created_at, `is_email_verified` (**fix the `is_eamil_verified` typo in the port**), demographic columns stay OUT of users (they live in `verification_data`)
+  - [x] `Task` — owner FK, desc, total_budget, you_earn, num_jumpers, status (enum: draft/open/full/completed/cancelled/disputed), partition_deadline, submission_deadline, category, `accept_jumpers_manually`, `launcher_review`, **`filters` JSON column** (persisted verbatim per `devdocs/filter_design.md` — the old model silently dropped filters), `operation_requirements`/`other_requirements` JSON
+  - [x] `Jump` (task participation — the table the old schema never had) — task FK + jumper FK (unique together), status (enum: jumped/approved/submitted/verified/rejected/forfeited), timestamps per transition
+  - [x] `Payment` — ledger rows: user FK, optional task FK, type (deposit/withdrawal/escrow_hold/payout/commission), coin_ticker, amount, status, tx reference, created_at (escrow *logic* is the payments BOM; the table lands here so FKs exist)
+  - [x] Verification tables — port the 8 tables from `depricated_src/db/models/verification.py`: ProofType, VerificationType, VerificationProofRequirement, UserProof, UserVerification, VerificationProofUsage, VerificationData, VerificationHistory; keep indexes; swap `datetime.utcnow` for tz-aware
+  - [x] `AuditEvent` — single table per the event-based audit concept: event_type, actor_id, target ids, JSON payload, created_at, indexed on (event_type, created_at) and actor (the old `logs.py` had its own orphaned Base — don't repeat that)
+- [x] `seed.py`: MVP reference rows — proof_types (government_id_photo, selfie_video), verification_types (basic_identity, age, gender, location) + their proof requirements
+- [x] Sanity check: `alembic upgrade head` + seed on a fresh checkout produces a working DB with zero manual steps
 
 ## 3. Auth (~1 day)
 
 One module owns every token and hash. No second implementation, ever.
 
-- [ ] Password hashing: bcrypt; verify + needs-rehash helper
-- [ ] Token mint/verify helpers: `purpose` claim enforced on decode (an `email_verify` token can never authenticate a request), `exp`/`iat`, single `SECRET_KEY` from settings — **no hardcoded fallback** (the old `"your_secret_key"` literals meant tokens couldn't verify across services)
-- [ ] Endpoints:
-  - [ ] `POST /auth/register` — email + password, returns access + refresh; fires email-verification send (email sending itself may stub to log in dev)
-  - [ ] `POST /auth/login`
-  - [ ] `POST /auth/refresh` — refresh token in body, rotates and returns new pair
-  - [ ] `GET /auth/verify-email?token=` — purpose-checked, idempotent
-  - [ ] `POST /auth/request-password-reset` — always 200 (no account enumeration), emails one-time token
-  - [ ] `POST /auth/reset-password` — token + new password
-- [ ] Dependencies: `get_current_user` (decode → load → 401), `get_verified_user` (email verified) — routers depend on these instead of re-decoding (the old `get_token_bearerAuth` was an unimplemented stub returning None)
-- [ ] No dev backdoors of any kind (the old code had a `dev@test.com` predefined token)
-- [ ] Deferred, note only: rate limiting on auth routes, token revocation/denylist
+- [x] Password hashing: bcrypt; verify + needs-rehash helper
+- [x] Token mint/verify helpers: `purpose` claim enforced on decode (an `email_verify` token can never authenticate a request), `exp`/`iat`, single `SECRET_KEY` from settings — **no hardcoded fallback** (the old `"your_secret_key"` literals meant tokens couldn't verify across services)
+- [x] Endpoints:
+  - [x] `POST /auth/register` — email + password, returns access + refresh; fires email-verification send (email sending itself may stub to log in dev)
+  - [x] `POST /auth/login`
+  - [x] `POST /auth/refresh` — refresh token in body, rotates and returns new pair
+  - [x] `GET /auth/verify-email?token=` — purpose-checked, idempotent
+  - [x] `POST /auth/request-password-reset` — always 200 (no account enumeration), emails one-time token
+  - [x] `POST /auth/reset-password` — token + new password
+- [x] Dependencies: `get_current_user` (decode → load → 401), `get_verified_user` (email verified) — routers depend on these instead of re-decoding (the old `get_token_bearerAuth` was an unimplemented stub returning None)
+- [x] No dev backdoors of any kind (the old code had a `dev@test.com` predefined token)
+- [ ] Deferred, note only: rate limiting on auth routes, token revocation/denylist (still deferred — not built)
 
 ## 4. Core endpoints (~1 day)
 
-- [ ] `GET /health` — DB ping + version
-- [ ] `GET /users/me` — profile, email-verified flag, verification summary (which verifications current), placeholder trust score
-- [ ] Tasks:
-  - [ ] `POST /tasks` (launch) — validates against schemas incl. typed `basic_filters` subset from filter_design.md; persists filters verbatim; status `open`
-  - [ ] `GET /tasks` — browse with query params (status, category, budget floor); plain pagination envelope; **no matching logic yet** (matching BOM)
-  - [ ] `GET /tasks/{id}`, `GET /tasks/my`, `GET /tasks/participated`
-  - [ ] `POST /tasks/{id}/jump` — creates Jump; honors `accept_jumpers_manually` (pending vs auto-approved); rejects when full/closed/own task/duplicate
-  - [ ] `POST /tasks/{id}/forfeit` — Jumper backs out; frees the slot
-  - [ ] Boundary: proof submission + validation endpoints belong to the verification BOM; payment endpoints to the payments BOM
-- [ ] Consistent error envelope (`{"detail": ...}`), exception handlers for ValidationError/IntegrityError/404; audit events written for register, login, task launch, jump, forfeit
+- [x] `GET /health` — DB ping + version
+- [x] `GET /users/me` — profile, email-verified flag, verification summary (which verifications current), placeholder trust score
+- [x] Tasks:
+  - [x] `POST /tasks` (launch) — validates against schemas incl. typed `basic_filters` subset from filter_design.md; persists filters verbatim; status `open`
+  - [x] `GET /tasks` — browse with query params (status, category, budget floor); plain pagination envelope; **no matching logic yet** (matching BOM)
+  - [x] `GET /tasks/{id}`, `GET /tasks/my`, `GET /tasks/participated`
+  - [x] `POST /tasks/{id}/jump` — creates Jump; honors `accept_jumpers_manually` (pending vs auto-approved); rejects when full/closed/own task/duplicate
+  - [x] `POST /tasks/{id}/forfeit` — Jumper backs out; frees the slot
+  - [x] Boundary: proof submission + validation endpoints belong to the verification BOM; payment endpoints to the payments BOM
+- [x] Consistent error envelope (`{"detail": ...}`), exception handlers for ValidationError/IntegrityError/404; audit events written for register, login, task launch, jump, forfeit
 
 ## 5. Tests & definition of done (~0.5–1 day)
 
-- [ ] pytest + httpx `TestClient`; per-test tmp SQLite via the same engine module (proves there's only one)
-- [ ] Auth: register→login→me round-trip; refresh rotation; wrong-purpose token rejected; expired token rejected; password-reset full flow; no account enumeration
-- [ ] Tasks: launch persists filters byte-identical; jump happy path; duplicate/own-task/full rejections; forfeit frees slot; manual-approval path
-- [ ] ruff (lint + format) clean
-- [ ] **Done when**: fresh clone → `make migrate seed run` → register, login, launch a task with filters, jump on it from a second account — all via tests and once by hand via `/docs`
+- [x] pytest + httpx `TestClient`; per-test tmp SQLite via the same engine module (proves there's only one)
+- [x] Auth: register→login→me round-trip; refresh rotation; wrong-purpose token rejected; expired token rejected; password-reset full flow; no account enumeration
+- [x] Tasks: launch persists filters byte-identical; jump happy path; duplicate/own-task/full rejections; forfeit frees slot; manual-approval path
+- [x] ruff (lint + format) clean
+- [x] **Done when**: fresh clone → `make migrate seed run` → register, login, launch a task with filters, jump on it from a second account — all via tests and once by hand via `/docs`
 
 ## Lessons-learned checklist (from the deprecated src — verify before calling done)
 
-- [ ] Exactly one engine/sessionmaker definition; grep proves it
-- [ ] Exactly one place mints/verifies JWTs; grep for `jwt.encode` proves it
-- [ ] No secrets or absolute personal paths in code; settings only
-- [ ] No model attribute written that isn't a mapped column (`hashed_password`, `is_verified`, `user_id` were all silent bugs)
-- [ ] Filters arrive → filters persist → filters return; nothing dropped silently
-- [ ] No file claims a different `# filepath:` than where it lives
+- [x] Exactly one engine/sessionmaker definition; grep proves it
+- [x] Exactly one place mints/verifies JWTs; grep for `jwt.encode` proves it
+- [x] No secrets or absolute personal paths in code; settings only
+- [x] No model attribute written that isn't a mapped column (`hashed_password`, `is_verified`, `user_id` were all silent bugs)
+- [x] Filters arrive → filters persist → filters return; nothing dropped silently
+- [x] No file claims a different `# filepath:` than where it lives

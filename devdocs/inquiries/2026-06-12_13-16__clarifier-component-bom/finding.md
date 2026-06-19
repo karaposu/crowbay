@@ -63,18 +63,41 @@ Crowdjump's launch flow currently sends free text straight to `POST /tasks`. The
 
 The catalog's §2.4 deferred three deliverables to this BOM — all three land here: the **wire schema** is §2's structured-output contract; **prompt assembly** is §3's builder contract (text deliberately not authored — that is the prompt-seed route on the route-map); **invocation plumbing** is §6's lifecycle. The output contract (catalog §6) is realized by the normalized-slots copy at approval; the detection log (catalog §2.6) by §1's `detection_records`; the card spec (catalog §5) by §5's composition rules. Nothing in the catalog was re-opened.
 
+## Implementation Status
+
+> Added 2026-06-16, after the build. The BOM was extracted to `devdocs/scoped/be/clarifier/bom.md` and built mock-first; this records the as-built state against the eight sections. **168 server tests pass on the mock backend; ruff clean.**
+
+**§1–§7 landed as designed.**
+
+- **§1 Foundations** — the `CLARIFIER_*` config, the three tables (`task_drafts` / `clarifier_runs` / `detection_records`), the `tasks.normalized_slots` + `tasks.clarifier_run_id` columns, migration `a41c7e9d2b10`. *Deviation:* `tasks.clarifier_run_id` ships as a **soft reference** (plain Integer, no DB foreign key). The intended FK created a `tasks → clarifier_runs → task_drafts → tasks` cycle that broke the shared-DB test teardown; since the run is an audit artifact and its slots are copied onto the task at launch, a hard FK wasn't load-bearing.
+- **§2 Contracts & registry** — `services/clarifier_registry.py` and `schemas/clarifier.py`; the canon-coupling tests (hard version-pin + advisory literal-scan) are green.
+- **§3 Backend abstraction** — `services/clarifier_backend.py` behind the `off | mock | real` selector. The deterministic **mock is the shipped MVP product**; the **real** backend is a LangChain `with_structured_output` call against Anthropic, lazy-imported so CI/tests stay keyless. *Still untested against the live API* (no key — that is §8's manual smoke). Production prompts live in `services/prompts/` (`clarification_prompts.SEMANTIC_ATTRIBUTE_CHECKER` + `consumer_prompts`).
+- **§4 Detection engine** — `services/clarifier.py`: rate cap → content-hash idempotency → code executors → single backend pass → merge (code authoritative) → suppression → ToS routing → archetype → persist.
+- **§5 Card composition** — `services/clarifier_card.py`.
+- **§6 Draft lifecycle** — `routers/clarifier.py` + `services/clarifier_drafts.py` — all eight routes; transitions enforced server-side.
+- **§7 Client integration** — the Telegram bot (`bot/flows/card.py` + `launch.py`) and the web client (`fe/app.js`); the off-flag parity gate holds.
+
+**§8 Tests & DoD — automated tiers done; one item open.** The routing-matrix grid, mock-contract, acid round-trips, idempotency / revision / degradation / hold / rate-cap, consent invariants, and canon-coupling tests are all green via the mock (ruff clean). **OPEN:** the manual real-backend smoke checklist — non-CI, gated on a real API key.
+
+**A follow-on inquiry corrected §5/§6/§7 — the card-resolution fold-in.** `devdocs/inquiries/2026-06-16_11-45__card-resolution-fold-in/` found that the card never reflected a recorded answer (the renderer ignored the `resolution` field; the read endpoint served the stale persisted card) and — worse — approval copied the consumer's *original* slots, silently dropping the Launcher's typed answers (the "evil twin"). The fix added: one `effective_slots(run)` read-path that the card renderer, the blocking predicate, AND the approval-to-task copy all read through; resolution-aware rendering (an answered question folds into the draft with a ✓ and a `change`/`revert` control); a live card rebuild on every read, with the folded card re-persisted at approval as the consent snapshot. It also closed three pre-existing gaps surfaced in passing — an empty-typed-answer guard, the goal (CJ-I1) made non-binding (asked only when genuinely empty), and a too-vague submission (CJ-X3) made non-launchable.
+
+**Canon moved underneath this BOM.** The catalog was **v1.2** when this BOM was written; it is now **v1.4** — v1.3 ratified the ToS posture (CJ-K3 reworded, new CJ-C5), and v1.4 added the post-resolution card (§5.5) plus the §5.4 consent reword. The registry tracks it (`CATALOG_VERSION = "1.4"`, pin test green). One consequence for this finding's prose: the detection count is now **20**, not the **19** the Question and Finding Summary cite — CJ-C5 joined the composition class at v1.3. The body is left as written (it operated catalog v1.2 faithfully); this note carries the current count.
+
 ## Next Actions
 
 ### MUST
 - **What:** Extract the BOM to its canonical home `devdocs/scoped/be/clarifier/bom.md` (decisions table + 8 checkbox sections + in/out scope + effort + open knobs, without inquiry apparatus)
   **Who:** AI session (this one) · **Gate:** immediately after this finding is filed · **Why:** the build sessions need a stable, citable work-order — the established pattern (backbone, matching) the team already executes against
+  **Status:** ✅ DONE — `devdocs/scoped/be/clarifier/bom.md` exists and was executed against (§1–§7 checked; §8 automated tiers green, manual real-backend smoke open).
 
 ### COULD
 - **What:** Begin implementation with §1 Foundations + §2 Contracts in one session (the contract producers everything else consumes)
   **Who:** AI session with user · **Gate:** user's go ("lets do this" arguably already consents; confirming at finding time per the extent ambiguity the articulation preserved) · **Why:** closes the MVP pipeline gap; the mock-first order means visible progress without any API key
   **Depends-on:** MUST item "Extract the BOM". This COULD is GATED — the sections cite the canonical doc.
+  **Status:** ✅ DONE — and well beyond §1+§2: all eight sections are built and green on the mock (168 tests).
 - **What:** Decide the real-backend reference vendor when §3 is built
   **Who:** user (cost/key ownership) · **Gate:** §3 implementation start · **Why:** the protocol isolates the choice; only the reference adapter and smoke checklist depend on it
+  **Status:** ✅ DECIDED — Anthropic/Claude via LangChain `with_structured_output`; the adapter is built (lazy-imported → keyless CI), still untested against the live API (the §8 smoke is the remaining gate).
 
 ### DEFERRED
 - **What:** Replay/eval harness (re-run logged submissions against a new registry/prompt version) — **Gate:** first registry or prompt change after ≥50 real runs — **Why (if revived):** regression safety for canon evolution

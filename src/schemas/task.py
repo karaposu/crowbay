@@ -107,6 +107,15 @@ class JumpRead(BaseModel):
     resolved_at: datetime | None
 
 
+class ProofSubmitRequest(BaseModel):
+    # The bot forwards only a REFERENCE; the backend reads the bytes from the
+    # shared volume (routes R4/R5). file_path is the gateway's local path.
+    file_path: str = Field(min_length=1, max_length=4096)
+    mime_type: str | None = Field(default=None, max_length=128)
+    file_size: int | None = Field(default=None, ge=0)  # hint; backend re-checks on disk
+    file_unique_id: str | None = Field(default=None, max_length=128)  # audit/dedup
+
+
 class ParticipationRead(BaseModel):
     jump: JumpRead
     task: TaskRead

@@ -18,9 +18,16 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot import keyboards, texts
-from bot.api_client import ApiClient
+from bot.api_client import ApiClient, ApiError
+from bot.flows import card as card_view
 
 router = Router(name="launch")
+
+# card chip kind -> resolution kind (catalog §2.6)
+_CHIP_RESOLUTION = {
+    "confirm": "accepted-chip", "select": "accepted-chip", "action": "accepted-chip",
+    "keep_original": "stet", "override": "override", "revert": "revert",
+}
 
 
 class LaunchFlow(StatesGroup):
@@ -34,6 +41,9 @@ class LaunchFlow(StatesGroup):
     deadline = State()
     manual = State()
     confirm = State()
+    clarify = State()  # showing the clarifier card
+    clarify_answer = State()  # capturing a typed answer to one question
+    clarify_edit = State()  # capturing a new description to revise
 
 
 # --- keyboards -----------------------------------------------------------
@@ -387,16 +397,122 @@ async def step_manual(query: CallbackQuery, state: FSMContext, api: ApiClient) -
     )
 
 
-# --- step 6: confirm -> POST /tasks ----------------------------------------
+# --- step 6: confirm -> clarifier draft (or direct POST when off) ----------
 
 
 @router.callback_query(LaunchFlow.confirm, F.data == CONFIRM)
 async def step_confirm(query: CallbackQuery, state: FSMContext, api: ApiClient) -> None:
     await query.answer()
     data = await state.get_data()
-    task = await api.launch_task(query.from_user.id, build_payload(data))
+    tg = query.from_user.id
+
+    # The clarifier reviews the task before it launches — unless it's off, in
+    # which case we keep today's direct path (capability-flagged, BOM §7).
+    enabled = False
+    try:
+        enabled = (await api.clarifier_capability(tg))["clarifier_enabled"]
+    except Exception:  # noqa: BLE001 — capability check never blocks launching
+        pass
+
+    if not enabled:
+        task = await api.launch_task(tg, build_payload(data))
+        await state.clear()
+        await query.message.answer(
+            texts.LAUNCH_DONE.format(task_id=task["id"], num_jumpers=task["num_jumpers"]),
+            reply_markup=keyboards.main_menu(),
+        )
+        return
+
+    draft = await api.create_draft(tg, build_payload(data))
+    await _show_card(query.message, state, draft)
+
+
+async def _show_card(message: Message, state: FSMContext, draft: dict) -> None:
+    """Render the draft's card and arm the clarify state with its chips."""
+    if draft.get("card") is None:  # clarifier off / no card → nothing to show
+        await state.clear()
+        await message.answer("Task created.", reply_markup=keyboards.main_menu())
+        return
+    text, kb, chips = card_view.render_card(draft["card"])
+    await state.set_state(LaunchFlow.clarify)
+    await state.update_data(draft_id=draft["id"], chips=chips)
+    await message.answer(text, reply_markup=kb)
+
+
+# --- the clarifier card: approve / resolve / answer / edit / cancel ---------
+
+
+@router.callback_query(LaunchFlow.clarify, F.data == card_view.CARD_APPROVE)
+async def cb_card_approve(query: CallbackQuery, state: FSMContext, api: ApiClient) -> None:
+    await query.answer()
+    data = await state.get_data()
+    try:
+        task = await api.approve_draft(query.from_user.id, data["draft_id"])
+    except ApiError as e:
+        await query.message.answer(f"Can't launch yet: {e.detail}")
+        return
     await state.clear()
     await query.message.answer(
         texts.LAUNCH_DONE.format(task_id=task["id"], num_jumpers=task["num_jumpers"]),
         reply_markup=keyboards.main_menu(),
     )
+
+
+@router.callback_query(LaunchFlow.clarify, F.data.startswith(card_view.CARD_RESOLVE))
+async def cb_card_resolve(query: CallbackQuery, state: FSMContext, api: ApiClient) -> None:
+    await query.answer()
+    data = await state.get_data()
+    chip = data["chips"][int(query.data.removeprefix(card_view.CARD_RESOLVE))]
+    kind = _CHIP_RESOLUTION.get(chip["kind"], "accepted-chip")
+    await api.resolve_draft(query.from_user.id, data["draft_id"],
+                            chip["entry_code"], kind, chip.get("value"))
+    draft = await api.get_draft(query.from_user.id, data["draft_id"])
+    await _show_card(query.message, state, draft)
+
+
+@router.callback_query(LaunchFlow.clarify, F.data.startswith(card_view.CARD_ANSWER))
+async def cb_card_answer(query: CallbackQuery, state: FSMContext) -> None:
+    """An escape chip ('type it →'): capture the next text as the answer."""
+    await query.answer()
+    data = await state.get_data()
+    chip = data["chips"][int(query.data.removeprefix(card_view.CARD_ANSWER))]
+    await state.update_data(pending_code=chip["entry_code"])
+    await state.set_state(LaunchFlow.clarify_answer)
+    await query.message.answer("Type your answer:")
+
+
+@router.message(LaunchFlow.clarify_answer, F.text)
+async def step_clarify_answer(message: Message, state: FSMContext, api: ApiClient) -> None:
+    data = await state.get_data()
+    await api.resolve_draft(message.from_user.id, data["draft_id"],
+                            data["pending_code"], "typed-answer", message.text.strip())
+    draft = await api.get_draft(message.from_user.id, data["draft_id"])
+    await _show_card(message, state, draft)
+
+
+@router.callback_query(LaunchFlow.clarify, F.data == card_view.CARD_EDIT)
+async def cb_card_edit(query: CallbackQuery, state: FSMContext) -> None:
+    await query.answer()
+    await state.set_state(LaunchFlow.clarify_edit)
+    await query.message.answer("Reword your task — what should Jumpers do?")
+
+
+@router.message(LaunchFlow.clarify_edit, F.text)
+async def step_clarify_edit(message: Message, state: FSMContext, api: ApiClient) -> None:
+    data = await state.get_data()
+    data["desc"] = message.text.strip()
+    await state.update_data(desc=data["desc"])
+    draft = await api.revise_draft(message.from_user.id, data["draft_id"], build_payload(data))
+    await _show_card(message, state, draft)
+
+
+@router.callback_query(LaunchFlow.clarify, F.data == card_view.CARD_CANCEL)
+async def cb_card_cancel(query: CallbackQuery, state: FSMContext, api: ApiClient) -> None:
+    await query.answer()
+    data = await state.get_data()
+    try:
+        await api.abandon_draft(query.from_user.id, data["draft_id"])
+    except ApiError:
+        pass
+    await state.clear()
+    await query.message.answer("Cancelled.", reply_markup=keyboards.main_menu())

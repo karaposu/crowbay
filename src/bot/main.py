@@ -12,6 +12,8 @@ import sys
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 
 from bot.api_client import ApiClient
@@ -55,13 +57,34 @@ async def run() -> None:
         sys.exit("BOT_BRIDGE_SECRET missing — set the same value the API uses in .env.")
 
     api = ApiClient(settings.API_BASE_URL, settings.BOT_BRIDGE_SECRET)
-    bot = Bot(token=settings.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+
+    # R2 — route the bot through our self-hosted Telegram gateway when configured.
+    # Only the session's base URL changes; every handler stays identical (the
+    # pure-API-client invariant). Unset TELEGRAM_API_BASE = the public Bot API.
+    session: AiohttpSession | None = None
+    if settings.TELEGRAM_API_BASE:
+        # is_local=True: the gateway runs in --local mode, so getFile returns a
+        # local filesystem path the backend reads directly (route R4).
+        api_server = TelegramAPIServer.from_base(settings.TELEGRAM_API_BASE, is_local=True)
+        session = AiohttpSession(api=api_server)
+
+    bot = Bot(
+        token=settings.BOT_TOKEN,
+        session=session,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     dp = build_dispatcher(api)
 
-    logger.info("Crowdjump bot starting (API at %s)", settings.API_BASE_URL)
+    telegram_via = settings.TELEGRAM_API_BASE or "the public Telegram Bot API"
+    logger.info(
+        "Crowdjump bot starting (backend at %s; Telegram via %s)",
+        settings.API_BASE_URL,
+        telegram_via,
+    )
     try:
         await dp.start_polling(bot)
     finally:
+        await bot.session.close()
         await api.close()
 
 

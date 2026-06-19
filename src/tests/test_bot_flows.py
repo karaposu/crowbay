@@ -234,7 +234,11 @@ async def test_forfeit_via_handler(api):
 # --- submit flow size guard --------------------------------------------------
 
 
-async def test_submit_flow_size_guard():
+async def test_submit_flow_size_guard(api, monkeypatch):
+    from config import settings
+
+    # Pin the cap so the 25/5 MB cases stay meaningful regardless of the default.
+    monkeypatch.setattr(settings, "TG_FILE_LIMIT_MB", 20)
     user = FakeUser(33001)
     state = FakeState()
 
@@ -246,14 +250,14 @@ async def test_submit_flow_size_guard():
     # too big: stays in flow with guidance
     big = FakeMessage("", user)
     big.video = FakeFile(25 * 1024 * 1024)
-    await submit.on_file(big, state)
+    await submit.on_file(big, state, api)
     assert "MB" in big.last
     assert state._state == submit.SubmitFlow.waiting_file
 
-    # small enough: stub acceptance, state cleared
+    # small enough: stub acceptance (no gateway configured), state cleared
     ok = FakeMessage("", user)
     ok.video = FakeFile(5 * 1024 * 1024)
-    await submit.on_file(ok, state)
+    await submit.on_file(ok, state, api)
     assert "Got your recording" in ok.last
     assert state._state is None
 

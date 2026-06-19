@@ -343,6 +343,19 @@ async function wizardInput(text) {
       w.data.deadline_days = days;
       askManual();
     },
+    async clarify_answer() {
+      await api(`/tasks/drafts/${w.draft_id}/resolutions`, {
+        method: "POST",
+        body: { entry_code: w.pendingCode, kind: "typed-answer", value: text },
+      });
+      showCard(await api(`/tasks/drafts/${w.draft_id}`));
+    },
+    async clarify_edit() {
+      w.data.desc = text;
+      showCard(await api(`/tasks/drafts/${w.draft_id}/revise`, {
+        method: "POST", body: buildPayload(w.data),
+      }));
+    },
   };
 
   const fn = steps[w.step];
@@ -494,20 +507,121 @@ async function manualChosen(manual) {
   ]);
 }
 
+function launchedMsg(task) {
+  state.wizard = null;
+  botMsg(
+    `🚀 <b>Task #${task.id} launched!</b>\nIt's now visible to Jumpers (${task.num_jumpers} slot(s)).\n\n` +
+      "<i>Escrow funding arrives with the payments component — for now tasks launch unfunded in this dev build.</i>"
+  );
+  showMenu();
+}
+
 async function confirmLaunch() {
   const w = state.wizard;
   if (!w || w.step !== "confirm") return;
   try {
-    const task = await api("/tasks", { method: "POST", body: buildPayload(w.data) });
-    state.wizard = null;
-    botMsg(
-      `🚀 <b>Task #${task.id} launched!</b>\nIt's now visible to Jumpers (${task.num_jumpers} slot(s)).\n\n` +
-        "<i>Escrow funding arrives with the payments component — for now tasks launch unfunded in this dev build.</i>"
-    );
-    showMenu();
+    // The clarifier reviews the task first — unless it's off (then direct launch).
+    let enabled = false;
+    try { enabled = (await api("/tasks/drafts/capability")).clarifier_enabled; } catch (_) { /* ignore */ }
+    if (!enabled) {
+      return launchedMsg(await api("/tasks", { method: "POST", body: buildPayload(w.data) }));
+    }
+    showCard(await api("/tasks/drafts", { method: "POST", body: buildPayload(w.data) }));
   } catch (e) {
     errMsg(friendly(e));
   }
+}
+
+// --- the clarifier card (mirror of bot/flows/card.py) ------------------------
+
+const _DIFF_MARK = { addition: "➕", replacement: "✏️", unchanged: "&nbsp;&nbsp;" };
+const _CHIP_RESOLUTION = {
+  confirm: "accepted-chip", select: "accepted-chip", action: "accepted-chip",
+  keep_original: "stet", override: "override", revert: "revert",
+};
+
+function showCard(draft) {
+  const w = state.wizard;
+  if (!w) return;
+  if (!draft.card) { state.wizard = null; botMsg("Task created."); return showMenu(); }
+  const c = draft.card;
+  w.step = "clarify"; w.draft_id = draft.id; w.chips = [];
+
+  // a chip -> a one-shot button, registering it into the flat w.chips list so a
+  // tap can resolve it by index (mirrors bot/flows/card.py)
+  const chipBtn = (chip) => {
+    const idx = w.chips.length; w.chips.push(chip);
+    return { label: chip.label, cb: chip.kind === "escape" ? () => cardAnswer(idx) : () => cardResolve(idx) };
+  };
+
+  let txt = `<b>${esc(c.header)}</b>\n`;
+  const rows = [];
+  for (const d of c.restatement || []) {
+    const mark = d.resolved ? "✓" : (_DIFF_MARK[d.kind] || "");
+    txt += `${mark} ${esc(d.text)}\n`;
+    const row = (d.chips || []).map(chipBtn);  // ✏️ change / ↺ revert on a fold
+    if (row.length) rows.push(row);
+  }
+  for (const it of c.items || []) {
+    txt += `${it.blocking ? "❓" : "•"} ${esc(it.text)}\n`;
+    if (it.rationale) txt += `   <i>ℹ️ ${esc(it.rationale)}</i>\n`;
+    const row = (it.chips || []).map(chipBtn);
+    if (row.length) rows.push(row);
+  }
+  for (const wn of c.warnings || []) txt += `⚠️ <i>${esc(wn)}</i>\n`;
+  if (c.freeze_notice) txt += `${esc(c.freeze_notice)}\n`;
+  if (c.preview_line) txt += `${esc(c.preview_line)}\n`;
+  botMsg(txt);
+
+  const actions = [];
+  if (!c.cta_locked && ["green", "clarify", "transform"].includes(c.archetype))
+    actions.push({ label: "🚀 Launch as understood", cb: cardApprove });
+  if (["green", "clarify", "transform", "decline_repair"].includes(c.archetype))
+    actions.push({ label: "✏️ Edit", cb: cardEdit });
+  actions.push({ label: "✖️ Cancel", cb: cardCancel });
+  rows.push(actions);
+  keyboard(rows);
+}
+
+async function cardResolve(idx) {
+  const w = state.wizard;
+  const chip = w.chips[idx];
+  try {
+    await api(`/tasks/drafts/${w.draft_id}/resolutions`, {
+      method: "POST",
+      body: { entry_code: chip.entry_code, kind: _CHIP_RESOLUTION[chip.kind] || "accepted-chip", value: chip.value ?? null },
+    });
+    showCard(await api(`/tasks/drafts/${w.draft_id}`));
+  } catch (e) { errMsg(friendly(e)); }
+}
+
+function cardAnswer(idx) {
+  const w = state.wizard;
+  w.pendingCode = w.chips[idx].entry_code;
+  w.step = "clarify_answer";
+  botMsg("Type your answer:");
+  cancelKb();
+}
+
+function cardEdit() {
+  state.wizard.step = "clarify_edit";
+  botMsg("Reword your task — what should Jumpers do?");
+  cancelKb();
+}
+
+async function cardApprove() {
+  const w = state.wizard;
+  try {
+    launchedMsg(await api(`/tasks/drafts/${w.draft_id}/approve`, { method: "POST" }));
+  } catch (e) { errMsg("Can't launch yet: " + friendly(e)); }
+}
+
+async function cardCancel() {
+  const w = state.wizard;
+  try { await api(`/tasks/drafts/${w.draft_id}/abandon`, { method: "POST" }); } catch (_) { /* ignore */ }
+  state.wizard = null;
+  botMsg("Cancelled.");
+  showMenu();
 }
 
 // --- browse -------------------------------------------------------------------

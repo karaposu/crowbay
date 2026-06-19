@@ -7,6 +7,9 @@ run:
 bot:
 	cd src && ../$(VENV)/python -m bot.main
 
+bot-logout:         # one-time: log the bot out of the cloud so it can use the gateway (R2)
+	cd src && ../$(VENV)/python -m bot.logout_cloud
+
 test:
 	$(VENV)/pytest
 
@@ -25,4 +28,17 @@ lint:
 format:
 	$(VENV)/ruff format src && $(VENV)/ruff check --fix src
 
-.PHONY: run test migrate makemigration seed lint format
+# --- docker-compose: the co-located self-hosted Telegram gateway (R1+R5) ---
+gateway:            # just the gateway, in the background
+	docker compose up -d telegram-bot-api
+
+up:                 # gateway + backend (the co-located pair)
+	docker compose up --build
+
+up-bot:             # gateway + backend + bot
+	docker compose --profile bot up --build
+
+down:
+	docker compose down
+
+.PHONY: run bot bot-logout test migrate makemigration seed lint format gateway up up-bot down

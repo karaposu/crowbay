@@ -168,6 +168,10 @@ SUBMIT_RECEIVED_STUB = (
     "<i>Verification is coming soon in this dev build — the file was not stored yet, "
     "and your jump stays active.</i>"
 )
+SUBMIT_DONE = (
+    "✅ Proof submitted for task #{task_id}!\n"
+    "<i>The Launcher will review your recording.</i>"
+)
 SUBMIT_NOT_A_FILE = "Please send the screen recording as a video or file — or /cancel."
 
 

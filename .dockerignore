@@ -1,0 +1,25 @@
+# Build context excludes — keep the image lean and secrets out.
+.git
+.gitignore
+.venv
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Secrets + local data never enter the image (compose injects .env at runtime).
+.env
+*.db
+*.db-wal
+*.db-shm
+
+# Not needed by the backend/bot image.
+fe/
+devdocs/
+old_md/
+depricated_src/
+SemanticVideoInspector/
+user_stories/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+*.md

@@ -1,0 +1,121 @@
+# Co-located deployment for the self-hosted Telegram gateway.
+#
+# Stands up:
+#   R1 — the Local Bot API Server (our self-hosted Telegram gateway), and
+#   R5 — the backend co-located with it, sharing the gateway's file directory
+#        as a volume mounted at the SAME path (/var/lib/telegram-bot-api), so the
+#        backend can read a file by the local path getFile returns in --local mode.
+#
+# Deliberately NOT done here (the next routes):
+#   R2 — pointing the bot's aiogram session at the gateway (TELEGRAM_API_BASE).
+#   R4 — the submit -> reference -> backend-reads-bytes -> bytea ingest path.
+#   R3 — raising TG_FILE_LIMIT_MB (do it once the gateway is in the path, R2).
+#
+# See how_to_run_gateway.md. Source findings:
+# devdocs/inquiries/2026-06-18_12-49__telegram-bot-architecture/finding.md (the gateway)
+# devdocs/inquiries/2026-06-19_11-41__gateway-healthcheck-choice/finding.md (the healthchecks)
+# devdocs/inquiries/2026-06-19_12-33__healthcheck-integration-harmony/finding.md (the STAGED apply)
+#
+# HEALTHCHECK APPLY — STAGED (per the integration-harmony finding):
+#   * The Dockerfile adds curl -> you MUST `docker compose up --build` (a plain `up` reuses the stale
+#     curl-less image, the backend healthcheck fails, and the stack DEADLOCKS).
+#   * depends_on is `service_started` for now (ordering + visibility, NO deadlock on the not-yet-
+#     live-verified gateway gate). After the FIRST successful `--build` boot confirms the gateway
+#     reaches `healthy`, upgrade the `condition:` fields below to `service_healthy`.
+#   * FALLBACK if a boot hangs with the gateway unhealthy: EDIT this file (keep `service_started`) —
+#     do NOT `git checkout`/revert (unsafe on the uncommitted tree).
+
+name: crowdjump
+
+services:
+  # R1 — the self-hosted Telegram gateway. Removes the ~20MB getFile cap; in
+  # --local mode it writes downloaded files to its disk and getFile returns a
+  # local path under /var/lib/telegram-bot-api. Scope: Telegram I/O only
+  # (messages + files) — NOT the TON rail's crypto sends.
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:?set TELEGRAM_API_ID in .env (from my.telegram.org)}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:?set TELEGRAM_API_HASH in .env (from my.telegram.org)}
+      TELEGRAM_LOCAL: "true"   # --local: local-mode file paths (the co-location trick)
+    volumes:
+      - tg-files:/var/lib/telegram-bot-api
+    networks:
+      - crowdjump
+    expose:
+      - "8081"               # internal only — no host port (R1: keep it on the internal network)
+    restart: unless-stopped  # crash recovery; true health-driven restart (autoheal) is deferred (R8)
+    # Healthcheck: the image's built-in busybox nc, connect-and-EOF (VERIFIED open->0 / closed->1;
+    # `nc -z` and `/dev/tcp` are both verified-broken on this image). Liveness (port open), not
+    # "can reach Telegram". start_period is generous (the R4 hedge) until the real cold-boot is measured.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -w 1 127.0.0.1 8081 </dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  # The backend API. Containerized so it can share the gateway's file volume at
+  # the same path — read-only (the backend reads proof files; only the gateway
+  # writes them). The ./src bind keeps live code + the SQLite DB shared with the host.
+  backend:
+    build: .
+    command: ["python", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    env_file: .env
+    environment:
+      # the gateway's file dir as the backend sees the shared volume (read by route R4)
+      TG_BOT_API_FILE_DIR: /var/lib/telegram-bot-api
+    volumes:
+      - ./src:/app/src                          # dev: live code; the SQLite DB persists on the host
+      - tg-files:/var/lib/telegram-bot-api:ro   # R5: the shared gateway file dir, read-only
+    ports:
+      - "8000:8000"
+    # Healthcheck: curl -f /health — a real readiness check (it runs SELECT 1, so "healthy" = app-up
+    # AND DB-reachable). curl is added in the Dockerfile, so you MUST `docker compose up --build`
+    # after that change, or this fails on the stale image and deadlocks the stack.
+    healthcheck:
+      test: ["CMD", "curl", "-f", "--max-time", "3", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      # STAGE-1: service_started (ordering, no deadlock on the not-yet-verified gateway gate).
+      # HARDEN to service_healthy AFTER the first `--build` boot confirms the gateway reaches healthy.
+      telegram-bot-api:
+        condition: service_started
+    networks:
+      - crowdjump
+    restart: unless-stopped
+
+  # The bot (opt-in: `docker compose --profile bot up`). A separate process — it
+  # can also run on the host (make bot). It reaches the backend over the internal
+  # network, and Telegram via the gateway (route R2 is wired in bot/main.py).
+  # ONE-TIME before first use: `make bot-logout` (log the token out of the cloud).
+  bot:
+    build: .
+    command: ["python", "-m", "bot.main"]
+    env_file: .env
+    environment:
+      API_BASE_URL: http://backend:8000
+      TELEGRAM_API_BASE: http://telegram-bot-api:8081   # routes the bot through the gateway (R2)
+    volumes:
+      - ./src:/app/src
+    depends_on:
+      # STAGE-1: service_started on both edges (ordering, no deadlock). Harden BOTH to
+      # service_healthy after the first validated `--build` boot (see the backend note above).
+      backend:
+        condition: service_started
+      telegram-bot-api:
+        condition: service_started
+    networks:
+      - crowdjump
+    restart: unless-stopped
+    profiles: ["bot"]
+
+volumes:
+  tg-files:
+
+networks:
+  crowdjump:
+    driver: bridge

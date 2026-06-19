@@ -55,21 +55,24 @@ class ApiClient:
         return token
 
     async def _request(
-        self, method: str, path: str, tg_id: int, handle: str | None = None, **kwargs
+        self, method: str, path: str, tg_id: int, handle: str | None = None,
+        extra_headers: dict | None = None, **kwargs
     ) -> dict | list:
         token = self._tokens.get(tg_id)
         if token is None:
             token = await self._bridge(tg_id, handle)
 
+        def _headers(tok: str) -> dict:
+            h = {"Authorization": f"Bearer {tok}"}
+            if extra_headers:
+                h.update(extra_headers)
+            return h
+
         try:
-            r = await self._http.request(
-                method, path, headers={"Authorization": f"Bearer {token}"}, **kwargs
-            )
+            r = await self._http.request(method, path, headers=_headers(token), **kwargs)
             if r.status_code == 401:  # expired/stale token: re-bridge once
                 token = await self._bridge(tg_id, handle)
-                r = await self._http.request(
-                    method, path, headers={"Authorization": f"Bearer {token}"}, **kwargs
-                )
+                r = await self._http.request(method, path, headers=_headers(token), **kwargs)
         except httpx.HTTPError as e:
             raise ApiUnreachable(str(e)) from None
 
@@ -88,6 +91,38 @@ class ApiClient:
 
     async def launch_task(self, tg_id: int, payload: dict) -> dict:
         return await self._request("POST", "/tasks", tg_id, json=payload)
+
+    # --- clarifier draft flow (BOM §6/§7) ---------------------------------
+
+    async def clarifier_capability(self, tg_id: int) -> dict:
+        return await self._request("GET", "/tasks/drafts/capability", tg_id)
+
+    async def create_draft(
+        self, tg_id: int, payload: dict, idempotency_key: str | None = None
+    ) -> dict:
+        extra = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return await self._request("POST", "/tasks/drafts", tg_id,
+                                   extra_headers=extra, json=payload)
+
+    async def get_draft(self, tg_id: int, draft_id: int) -> dict:
+        return await self._request("GET", f"/tasks/drafts/{draft_id}", tg_id)
+
+    async def resolve_draft(
+        self, tg_id: int, draft_id: int, entry_code: str, kind: str, value=None
+    ) -> dict:
+        return await self._request(
+            "POST", f"/tasks/drafts/{draft_id}/resolutions", tg_id,
+            json={"entry_code": entry_code, "kind": kind, "value": value})
+
+    async def revise_draft(self, tg_id: int, draft_id: int, payload: dict) -> dict:
+        return await self._request("POST", f"/tasks/drafts/{draft_id}/revise", tg_id,
+                                   json=payload)
+
+    async def approve_draft(self, tg_id: int, draft_id: int) -> dict:
+        return await self._request("POST", f"/tasks/drafts/{draft_id}/approve", tg_id)
+
+    async def abandon_draft(self, tg_id: int, draft_id: int) -> dict:
+        return await self._request("POST", f"/tasks/drafts/{draft_id}/abandon", tg_id)
 
     async def audience_preview(self, tg_id: int, filters: dict | None) -> dict:
         return await self._request(
@@ -113,6 +148,16 @@ class ApiClient:
 
     async def forfeit(self, tg_id: int, task_id: int) -> dict:
         return await self._request("POST", f"/tasks/{task_id}/forfeit", tg_id)
+
+    async def submit_proof(
+        self, tg_id: int, task_id: int, *, file_path: str,
+        mime_type: str | None = None, file_size: int | None = None,
+        file_unique_id: str | None = None,
+    ) -> dict:
+        return await self._request(
+            "POST", f"/tasks/{task_id}/submit-proof", tg_id,
+            json={"file_path": file_path, "mime_type": mime_type,
+                  "file_size": file_size, "file_unique_id": file_unique_id})
 
     async def task_jumps(self, tg_id: int, task_id: int, status: str | None = None) -> list:
         params = {"status": status} if status else {}

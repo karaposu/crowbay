@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
 )
@@ -96,8 +97,13 @@ class UserProof(Base):
     proof_type_id = Column(Integer, ForeignKey("proof_types.id"), nullable=False)
     status = Column(String(20), nullable=False, default="uploaded")
     # uploaded | processing | verified | rejected
-    file_path = Column(String(500), nullable=False)
-    file_hash = Column(String(64), nullable=False)  # SHA-256
+    # Bytes live in the blob layer (encrypted, UserProofBlob via blobstore); the
+    # row references them by storage_backend + locator (cf. Proof). file_path is
+    # legacy/transient and stays nullable.
+    file_path = Column(String(500), nullable=True)
+    storage_backend = Column(String(32), nullable=True)
+    locator = Column(String(64), nullable=True)  # UserProofBlob.id (the blob)
+    file_hash = Column(String(64), nullable=False)  # SHA-256 of the plaintext
     extracted_data = Column(JSON, nullable=True)  # AI-extracted information
     quality_score = Column(Float, nullable=True)
     rejection_reason = Column(Text, nullable=True)
@@ -195,3 +201,18 @@ class VerificationHistory(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
     user_verification = relationship("UserVerification", back_populates="history")
+
+
+class UserProofBlob(Base):
+    """Encrypted bytes for an uploaded identity proof (KYC).
+
+    Separate from ProofBlob (task recordings) so KYC bytes carry their own
+    encryption + retention + access policy (data-minimization). The stored bytes
+    are CIPHERTEXT (Fernet, via services.crypto); a UserProof references this row
+    by its id (the locator). Deletable for retention/erasure."""
+
+    __tablename__ = "user_proof_blobs"
+
+    id = Column(String(64), primary_key=True)  # the locator (uuid4 hex)
+    data = Column(LargeBinary, nullable=False)  # Fernet ciphertext, never plaintext
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

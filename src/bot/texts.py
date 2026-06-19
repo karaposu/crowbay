@@ -174,6 +174,28 @@ SUBMIT_DONE = (
 )
 SUBMIT_NOT_A_FILE = "Please send the screen recording as a video or file — or /cancel."
 
+# --- identity verification (Proof Uploading R2) ------------------------------
+
+VERIFY_CONSENT = (
+    "🪪 <b>Verify your identity</b>\n"
+    "To verify your age, gender and location we'll ask for a photo of your "
+    "government ID and a short selfie video. An operator reviews them, records the "
+    "verified details, and the original files are deleted afterwards.\n\n"
+    "Tap <b>I agree</b> to consent to identity-data processing, or /cancel."
+)
+VERIFY_ASK_ID = (
+    "📸 Send a clear <b>photo of your government ID</b> "
+    "(passport, national ID, or driver's licence)."
+)
+VERIFY_ASK_SELFIE = "🤳 Now send a short <b>selfie video</b> (a few seconds)."
+VERIFY_DONE = (
+    "✅ Thanks — your proofs are in.\n"
+    "<i>An operator will review them and your verified attributes will appear on "
+    "your profile.</i>"
+)
+VERIFY_NOT_A_PHOTO = "Please send a <b>photo</b> of your ID (or a file) — or /cancel."
+VERIFY_NOT_A_VIDEO = "Please send a short <b>selfie video</b> (or a file) — or /cancel."
+
 
 def friendly_api_error(exc: Exception) -> str:
     if isinstance(exc, ApiUnreachable):

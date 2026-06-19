@@ -9,6 +9,7 @@ bcrypt
 email-validator
 aiogram
 httpx
+cryptography  # app-level encryption of KYC proof bytes (services/crypto.py)
 
 # clarifier real backend (LLM structured output); lazy-imported, not needed
 # for the deterministic mock or CI

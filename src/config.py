@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # Shared secret for the bot -> API trust bridge (/auth/telegram).
     # None disables the endpoint.
     BOT_BRIDGE_SECRET: str | None = None
+    # Fernet key for encrypting KYC proof bytes at rest (services/crypto.py). A
+    # urlsafe-base64 32-byte key; None = derive deterministically from SECRET_KEY
+    # (dev/test convenience). PRODUCTION should set a dedicated key so it can be
+    # rotated independently of SECRET_KEY.
+    PROOF_ENCRYPTION_KEY: str | None = None
     DATABASE_URL: str = f"sqlite:///{SRC_DIR / 'db' / 'data' / 'crowdjump.db'}"
     ACCESS_TOKEN_MINUTES: int = 30
     REFRESH_TOKEN_DAYS: int = 14

@@ -159,6 +159,20 @@ class ApiClient:
             json={"file_path": file_path, "mime_type": mime_type,
                   "file_size": file_size, "file_unique_id": file_unique_id})
 
+    # --- identity verification (Proof Uploading R2) -----------------------
+
+    async def accept_consent(self, tg_id: int) -> dict:
+        return await self._request("POST", "/verification/consent", tg_id)
+
+    async def submit_verification_proof(
+        self, tg_id: int, *, proof_type: str, file_path: str,
+        mime_type: str | None = None, file_size: int | None = None,
+    ) -> dict:
+        return await self._request(
+            "POST", "/verification/proofs", tg_id,
+            json={"proof_type": proof_type, "file_path": file_path,
+                  "mime_type": mime_type, "file_size": file_size})
+
     async def task_jumps(self, tg_id: int, task_id: int, status: str | None = None) -> list:
         params = {"status": status} if status else {}
         return await self._request("GET", f"/tasks/{task_id}/jumps", tg_id, params=params)

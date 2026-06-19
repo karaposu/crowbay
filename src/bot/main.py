@@ -35,7 +35,15 @@ def build_dispatcher(api: ApiClient) -> Dispatcher:
     dp.error.register(error_handler)
 
     # Flow routers (order matters: /cancel must win over in-flow text input).
-    from bot.flows import browse, launch, my_jumps, my_tasks, start, submit  # noqa: PLC0415
+    from bot.flows import (  # noqa: PLC0415
+        browse,
+        launch,
+        my_jumps,
+        my_tasks,
+        start,
+        submit,
+        verify,
+    )
 
     dp.include_router(start.router)
     dp.include_router(launch.router)
@@ -43,6 +51,7 @@ def build_dispatcher(api: ApiClient) -> Dispatcher:
     dp.include_router(my_jumps.router)
     dp.include_router(my_tasks.router)
     dp.include_router(submit.router)
+    dp.include_router(verify.router)
     return dp
 
 

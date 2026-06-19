@@ -29,6 +29,9 @@ class User(Base):
     phone_number = Column(String(20), unique=True, nullable=True, index=True)
     phone_verified_at = Column(DateTime(timezone=True), nullable=True)
     notifications_muted = Column(Boolean, nullable=False, default=False)
+    # When the user consented to KYC / identity-data processing (Proof Uploading
+    # R2). NULL = no consent yet; required before any proof upload.
+    kyc_consent_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     tasks = relationship("Task", back_populates="owner")

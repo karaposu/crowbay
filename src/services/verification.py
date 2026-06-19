@@ -11,17 +11,38 @@ proof is accepted.
 """
 
 import hashlib
+from datetime import timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from config import settings
 from db.base import utcnow
 from db.models import User
-from db.models.verification import ProofType, UserProof
+from db.models.verification import (
+    ProofType,
+    UserProof,
+    UserVerification,
+    VerificationData,
+    VerificationHistory,
+    VerificationProofUsage,
+    VerificationType,
+)
 from services import blobstore
+from services.attributes import FIELD_BIRTH_DATE, FIELD_CITY, FIELD_COUNTRY, FIELD_GENDER
 from services.gateway_files import read_from_shared_volume
 
 _DEFAULT_MAX_MB = 50  # fallback cap when a proof type omits max_mb
+
+# R3 (the operator's manual extraction write): a demographic attribute grants its
+# verification; identity facts (full_name, nationality) live under basic_identity.
+_FIELD_VERIFICATION = {
+    FIELD_BIRTH_DATE: "age_verification",
+    FIELD_GENDER: "gender_verification",
+    FIELD_COUNTRY: "location_verification",
+    FIELD_CITY: "location_verification",
+}
+_BASIC_IDENTITY = "basic_identity"
 
 
 def record_consent(db: Session, user: User) -> None:
@@ -67,3 +88,144 @@ def ingest_proof(
     db.add(proof)
     db.flush()
     return proof
+
+
+# --- R3: the operator's manual extraction write ------------------------------
+
+
+def _require_operator(operator: User) -> None:
+    if operator.id not in settings.OPERATOR_USER_IDS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not an operator")
+
+
+def _ensure_verified(db: Session, user: User, verification_name: str) -> UserVerification | None:
+    """Get-or-create a VERIFIED UserVerification for (user, verification type).
+    Returns None when the verification type isn't seeded (skipped gracefully)."""
+    vtype = db.query(VerificationType).filter_by(verification_name=verification_name).first()
+    if vtype is None:
+        return None
+    now = utcnow()
+    uv = (
+        db.query(UserVerification)
+        .filter_by(user_id=user.id, verification_type_id=vtype.id)
+        .first()
+    )
+    if uv is None:
+        uv = UserVerification(user_id=user.id, verification_type_id=vtype.id)
+        db.add(uv)
+    uv.status = "verified"
+    uv.completed_at = now
+    if vtype.expires_after_days:
+        uv.expires_at = now + timedelta(days=vtype.expires_after_days)
+    db.flush()
+    return uv
+
+
+def _write_attribute(
+    db: Session, user: User, field: str, value: str, source: UserVerification
+) -> None:
+    """Supersede the field's current value, then write the new one — mirrors
+    services.attributes.grant_verified_attributes (lowercased) so matching reads it."""
+    db.query(VerificationData).filter(
+        VerificationData.user_id == user.id,
+        VerificationData.field_name == field,
+        VerificationData.is_current.is_(True),
+    ).update({"is_current": False})
+    db.add(
+        VerificationData(
+            user_id=user.id,
+            field_name=field,
+            field_value=str(value).strip().lower(),
+            verification_source_id=source.id,
+            confidence_score=None,  # a human verified it — confident (NULL passes matching)
+            is_current=True,
+        )
+    )
+
+
+def verify_user(
+    db: Session,
+    operator: User,
+    user: User,
+    *,
+    attributes: dict[str, str],
+    identity_confirmed: bool = False,
+) -> list[str]:
+    """R3 — persist an operator's manual extraction. Writes the verified attributes
+    (VerificationData), derives + flips the UserVerifications they satisfy
+    (demographics → their verification; identity facts → basic_identity from the
+    operator's manual face-match confirm), links the user's uploaded proofs, and
+    records history. Returns the verification names marked verified. Operator-gated.
+
+    The raw proof bytes are RETAINED (encrypted) — deletion is a later retention
+    sweep gated on the legal retention determination, not done here.
+    """
+    _require_operator(operator)
+
+    granted: dict[str, UserVerification] = {}
+    for field in attributes:
+        vname = _FIELD_VERIFICATION.get(field)
+        if vname and vname not in granted:
+            uv = _ensure_verified(db, user, vname)
+            if uv is not None:
+                granted[vname] = uv
+    if identity_confirmed:
+        uv = _ensure_verified(db, user, _BASIC_IDENTITY)
+        if uv is not None:
+            granted[_BASIC_IDENTITY] = uv
+
+    # write each attribute under its source verification; an attribute whose home
+    # verification wasn't granted (e.g. a name with no identity confirm) is skipped
+    for field, value in attributes.items():
+        source = granted.get(_FIELD_VERIFICATION.get(field) or _BASIC_IDENTITY)
+        if source is not None:
+            _write_attribute(db, user, field, value, source)
+
+    _consume_proofs(db, user, list(granted.values()), operator)
+    db.flush()
+    return sorted(granted)
+
+
+def _consume_proofs(
+    db: Session, user: User, verifications: list[UserVerification], operator: User
+) -> None:
+    """Link the user's uploaded proofs to the granted verifications, mark them
+    verified, and audit (one history row per verification)."""
+    proofs = (
+        db.query(UserProof)
+        .filter(UserProof.user_id == user.id, UserProof.status == "uploaded")
+        .all()
+    )
+    now = utcnow()
+    for proof in proofs:
+        proof.status = "verified"
+        proof.processed_at = now
+        for uv in verifications:
+            db.add(VerificationProofUsage(user_verification_id=uv.id, user_proof_id=proof.id))
+    for uv in verifications:
+        db.add(
+            VerificationHistory(
+                user_verification_id=uv.id,
+                action="approved",
+                actor_id=str(operator.id),
+                actor_type="operator",
+            )
+        )
+
+
+def reject_proofs(db: Session, operator: User, user: User, *, reason: str) -> int:
+    """R3 — reject a user's pending proofs (invalid / fraudulent). Marks them
+    rejected with a reason; no attributes are written. Operator-gated."""
+    _require_operator(operator)
+    proofs = (
+        db.query(UserProof)
+        .filter(UserProof.user_id == user.id, UserProof.status == "uploaded")
+        .all()
+    )
+    now = utcnow()
+    for proof in proofs:
+        proof.status = "rejected"
+        proof.rejection_reason = reason
+        proof.processed_at = now
+    db.flush()
+    return len(proofs)

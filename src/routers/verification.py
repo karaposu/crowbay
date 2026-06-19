@@ -1,13 +1,13 @@
 # filepath: src/routers/verification.py
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from db.deps import get_db
 from db.models import User
 from routers.deps import get_current_user
 from schemas.auth import Msg
-from schemas.verification import ProofUploadIn
+from schemas.verification import ProofUploadIn, RejectIn, VerifyIn
 from services import audit
 from services import verification as verification_service
 
@@ -60,3 +60,63 @@ def upload_proof(
         request_id=getattr(request.state, "request_id", None),
     )
     return {"msg": "Proof received"}
+
+
+# --- operator review (R3 write-service; ships before the S3 cockpit UI) -------
+
+
+def _subject(db: Session, user_id: int) -> User:
+    subject = db.get(User, user_id)
+    if subject is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    return subject
+
+
+@router.post("/{user_id}/verify", response_model=Msg)
+def operator_verify(
+    user_id: int,
+    body: VerifyIn,
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Operator-gated (OPERATOR_USER_IDS): persist a manual extraction — write the
+    verified attributes and flip the verifications they satisfy."""
+    subject = _subject(db, user_id)
+    granted = verification_service.verify_user(
+        db, operator, subject,
+        attributes=body.attributes, identity_confirmed=body.identity_confirmed,
+    )
+    audit.record(
+        db,
+        "verification.verified",
+        actor_id=operator.id,
+        target_type="user",
+        target_id=user_id,
+        payload={"granted": granted},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return {"msg": f"Verified: {', '.join(granted) or 'nothing'}"}
+
+
+@router.post("/{user_id}/reject", response_model=Msg)
+def operator_reject(
+    user_id: int,
+    body: RejectIn,
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Operator-gated: reject a user's pending proofs (invalid / fraudulent)."""
+    subject = _subject(db, user_id)
+    count = verification_service.reject_proofs(db, operator, subject, reason=body.reason)
+    audit.record(
+        db,
+        "verification.rejected",
+        actor_id=operator.id,
+        target_type="user",
+        target_id=user_id,
+        payload={"reason": body.reason, "count": count},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return {"msg": f"Rejected {count} proof(s)"}

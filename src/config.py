@@ -108,6 +108,11 @@ class Settings(BaseSettings):
     # on-chain send (the coin — TON first, USDT later — is per-row in
     # Payment.coin_ticker; the send itself lands with the TON rail, step 9).
     SETTLEMENT_BACKEND: str = "off"  # "off" | "points" | "real_crypto"
+    # The platform's commission, OFF-THE-TOP: the Jumper nets you_earn − (you_earn ×
+    # rate). A string parsed to Decimal where used (exact money math). Stamped onto each
+    # task at funding (services.funding) so a rate change applies only to NEW tasks;
+    # in-flight tasks settle under the rate they were funded with. "0" = no commission.
+    COMMISSION_RATE: str = "0"
 
     @model_validator(mode="after")
     def _clarifier_real_needs_credentials(self) -> "Settings":

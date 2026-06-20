@@ -10,6 +10,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Numeric,
     String,
     Text,
 )
@@ -37,6 +38,9 @@ class Task(Base):
     total_budget = Column(Float, nullable=False, default=0.0)
     you_earn = Column(Float, nullable=False, default=0.0)  # per-Jumper pay
     num_jumpers = Column(Integer, nullable=False, default=1)
+    # The commission rate this task settles under, stamped at funding (services.funding)
+    # so a later rate change doesn't alter in-flight tasks. NULL = unfunded / no commission.
+    commission_rate = Column(Numeric(30, 9), nullable=True)
     status = Column(String(20), nullable=False, default=TaskStatus.OPEN.value, index=True)
     category = Column(String(50), nullable=True, index=True)
 

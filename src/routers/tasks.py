@@ -1,10 +1,14 @@
 # filepath: src/routers/tasks.py
 
-from fastapi import APIRouter, Depends, Query, Request
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
+from config import settings
 from db.deps import get_db
 from db.models import User
+from db.models.settlement import SettlementOutcome
 from routers.deps import get_current_user
 from schemas.common import Page
 from schemas.task import (
@@ -15,10 +19,12 @@ from schemas.task import (
     ProofSubmitRequest,
     TaskCreate,
     TaskRead,
+    VerdictIn,
 )
-from services import audit, notifications
+from services import audit, commission, notifications
 from services import proofs as proof_service
 from services import tasks as task_service
+from services import verdict as verdict_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -83,7 +89,6 @@ def audience_preview(
 ) -> AudiencePreviewResponse:
     """How many verified Jumpers match these filters — shown to the Launcher
     before funding. Exact counts only above the privacy floor."""
-    from config import settings
     from services import matching
 
     filters = body.filters.model_dump(exclude_unset=True) if body.filters else None
@@ -208,6 +213,39 @@ def approve_jump(
     return jump
 
 
+@router.post("/{task_id}/jumps/{jump_id}/verdict", response_model=JumpRead)
+def rule_jump_verdict(
+    task_id: int,
+    jump_id: int,
+    body: VerdictIn,
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> JumpRead:
+    """Operator-gated stub verdict: rule a submitted jump and settle it exactly
+    once — VERIFIED pays the Jumper (net of commission), REJECTED refunds the
+    Launcher. The verdict authority is the operator at launch; the AI criterion
+    swaps in here later without touching the settlement engine."""
+    task = task_service.get_task(db, task_id)
+    jump, settled = verdict_service.rule_jump(db, operator, task, jump_id, body.outcome)
+    audit.record(
+        db,
+        "task.jump_verdict",
+        actor_id=operator.id,
+        target_type="jump",
+        target_id=jump.id,
+        payload={"task_id": task.id, "verdict": body.outcome, "outcome": settled.outcome},
+        request_id=_request_id(request),
+    )
+    if settled.outcome == SettlementOutcome.PAYOUT:
+        share = Decimal(str(task.you_earn))
+        net = share - commission.commission_for(share, task.commission_rate or 0)
+        notifications.notify_jump_paid(db, task, jump, net)
+    else:
+        notifications.notify_proof_rejected(db, task, jump)
+    return jump
+
+
 @router.post("/{task_id}/forfeit", response_model=JumpRead)
 def forfeit(
     task_id: int,
@@ -251,3 +289,50 @@ def submit_proof(
         request_id=_request_id(request),
     )
     return jump
+
+
+@router.post("/{task_id}/cancel", response_model=TaskRead)
+def cancel_task(
+    task_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TaskRead:
+    """Launcher cancels their task — refunds the undrawn escrow remainder (the
+    completeness settlement) and marks it cancelled."""
+    task = task_service.get_task(db, task_id)
+    task = task_service.cancel_task(db, user, task)
+    audit.record(
+        db,
+        "task.cancelled",
+        actor_id=user.id,
+        target_type="task",
+        target_id=task.id,
+        payload={"status": task.status},
+        request_id=_request_id(request),
+    )
+    return task
+
+
+@router.post("/sweep-expired")
+def sweep_expired(
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Operator-gated: close out tasks past their submission deadline, refunding
+    undrawn shares. The manual trigger for the completeness sweep until a periodic
+    worker runs it."""
+    if operator.id not in settings.OPERATOR_USER_IDS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Operator access required")
+    closed = task_service.sweep_expired_tasks(db)
+    audit.record(
+        db,
+        "task.sweep_expired",
+        actor_id=operator.id,
+        target_type="task",
+        target_id=0,
+        payload={"closed": len(closed)},
+        request_id=_request_id(request),
+    )
+    return {"closed": len(closed)}

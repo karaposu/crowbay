@@ -14,6 +14,7 @@ class PaymentType(str, enum.Enum):
     ESCROW_HOLD = "escrow_hold"
     PAYOUT = "payout"
     COMMISSION = "commission"
+    REFUND = "refund"  # release a held share back to the Launcher (+1, like a deposit)
 
 
 class PaymentStatus(str, enum.Enum):

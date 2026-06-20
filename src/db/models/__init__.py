@@ -8,6 +8,7 @@ from db.models.notification import Notification
 from db.models.payment import Payment, PaymentStatus, PaymentType
 from db.models.phone import SmsVerification
 from db.models.proof import Proof, ProofBlob
+from db.models.settlement import Settlement, SettlementOutcome
 from db.models.task import Task, TaskStatus
 from db.models.user import User
 from db.models.verification import (
@@ -36,6 +37,8 @@ __all__ = [
     "Proof",
     "ProofBlob",
     "ProofType",
+    "Settlement",
+    "SettlementOutcome",
     "SmsVerification",
     "Task",
     "TaskDraft",

@@ -1,6 +1,7 @@
 # filepath: src/schemas/task.py
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -119,3 +120,9 @@ class ProofSubmitRequest(BaseModel):
 class ParticipationRead(BaseModel):
     jump: JumpRead
     task: TaskRead
+
+
+class VerdictIn(BaseModel):
+    """The operator's ruling on a submitted jump (the stub verdict)."""
+
+    outcome: Literal["verified", "rejected"]

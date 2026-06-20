@@ -8,11 +8,18 @@ from config import settings
 from db.base import utcnow
 from db.models import Jump, JumpStatus, Task, TaskStatus, User
 from schemas.task import TaskCreate
-from services import matching
+from services import funding, matching, settlement
 from services.attributes import load_snapshot
 
 # Jump states that consume a Jumper slot.
 _SLOT_STATES = (JumpStatus.ACTIVE.value, JumpStatus.SUBMITTED.value, JumpStatus.VERIFIED.value)
+
+# Task states that are already final — cancel / close-out is rejected or a no-op.
+_TERMINAL_TASK_STATES = (
+    TaskStatus.CANCELLED.value,
+    TaskStatus.COMPLETED.value,
+    TaskStatus.DISPUTED.value,
+)
 
 
 def launch_task(db: Session, owner: User, data: TaskCreate) -> Task:
@@ -35,6 +42,16 @@ def launch_task(db: Session, owner: User, data: TaskCreate) -> Task:
     )
     db.add(task)
     db.flush()
+
+    # Fund the escrow hold at launch when settlement is on; "off" keeps today's
+    # behaviour (tasks launch unfunded). Funding is a precondition of launch — an
+    # insufficient balance rejects the launch, and since the request boundary rolls
+    # back on the raised error, no task is persisted.
+    if settings.SETTLEMENT_BACKEND != "off":
+        try:
+            funding.fund_task(db, task)
+        except funding.FundingError as e:
+            raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, str(e)) from e
     return task
 
 
@@ -206,3 +223,59 @@ def forfeit_jump(db: Session, task: Task, jumper: User) -> Jump:
     if task.status == TaskStatus.FULL.value and _occupied_slots(db, task.id) < task.num_jumpers:
         task.status = TaskStatus.OPEN.value
     return jump
+
+
+def _submitted_count(db: Session, task_id: int) -> int:
+    return (
+        db.query(func.count(Jump.id))
+        .filter(Jump.task_id == task_id, Jump.status == JumpStatus.SUBMITTED.value)
+        .scalar()
+    )
+
+
+def cancel_task(db: Session, owner: User, task: Task) -> Task:
+    """Launcher cancels their task: refund the undrawn escrow remainder and mark it
+    CANCELLED. Blocked while a jump awaits a verdict — a SUBMITTED proof is owed a
+    ruling, so resolve it first rather than silently deny the Jumper by cancelling.
+    """
+    if task.owner_id != owner.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the Launcher can cancel a task")
+    if task.status in _TERMINAL_TASK_STATES:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Cannot cancel a {task.status} task")
+    if _submitted_count(db, task.id) > 0:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Resolve submitted jumps (rule a verdict) before cancelling",
+        )
+    if settings.SETTLEMENT_BACKEND != "off":
+        settlement.close_out(db, task)
+    task.status = TaskStatus.CANCELLED.value
+    db.flush()
+    return task
+
+
+def sweep_expired_tasks(db: Session) -> list[Task]:
+    """Close out tasks past their submission_deadline, refunding undrawn shares —
+    the deadline half of completeness. Meant to run periodically (a worker/cron);
+    callable directly meanwhile. Skips a task that still has a SUBMITTED jump
+    awaiting a verdict. Returns the tasks closed."""
+    now = utcnow()
+    candidates = (
+        db.query(Task)
+        .filter(
+            Task.status.in_((TaskStatus.OPEN.value, TaskStatus.FULL.value)),
+            Task.submission_deadline.isnot(None),
+            Task.submission_deadline < now,
+        )
+        .all()
+    )
+    closed: list[Task] = []
+    for task in candidates:
+        if _submitted_count(db, task.id) > 0:
+            continue  # an owed verdict — leave it for the operator
+        if settings.SETTLEMENT_BACKEND != "off":
+            settlement.close_out(db, task)
+        task.status = TaskStatus.CANCELLED.value
+        closed.append(task)
+    db.flush()
+    return closed

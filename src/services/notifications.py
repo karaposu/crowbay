@@ -35,6 +35,8 @@ JUMP_APPROVED = "✅ You were approved for task #{task_id}! Perform it and submi
 JUMP_REJECTED = "❌ The Launcher declined your application for task #{task_id}."
 JUMP_PENDING = "⏳ A Jumper applied to your task #{task_id} — approve or decline in /mytasks"
 TASK_FULL = "🔵 Your task #{task_id} is full — all {num_jumpers} slot(s) taken."
+JUMP_PAID = "💸 You earned {amount} for task #{task_id} — it's in your balance."
+JUMP_PROOF_REJECTED = "❌ Your proof for task #{task_id} wasn't accepted."
 
 
 def notify(
@@ -131,4 +133,34 @@ def notify_task_full(db: Session, task: Task) -> None:
         TASK_FULL.format(task_id=task.id, num_jumpers=task.num_jumpers),
         dedupe_key=f"task.full:{task.id}",
         payload={"task_id": task.id},
+    )
+
+
+def notify_jump_paid(db: Session, task: Task, jump: Jump, amount) -> None:
+    """Tell the Jumper they were paid (net of commission) on a VERIFIED verdict."""
+    jumper = db.get(User, jump.jumper_id)
+    if jumper is None:
+        return
+    notify(
+        db,
+        jumper,
+        "jump.paid",
+        JUMP_PAID.format(amount=amount, task_id=task.id),
+        dedupe_key=f"jump.paid:{jump.id}",
+        payload={"task_id": task.id, "jump_id": jump.id, "amount": str(amount)},
+    )
+
+
+def notify_proof_rejected(db: Session, task: Task, jump: Jump) -> None:
+    """Tell the Jumper their proof was rejected (the Launcher was refunded)."""
+    jumper = db.get(User, jump.jumper_id)
+    if jumper is None:
+        return
+    notify(
+        db,
+        jumper,
+        "jump.proof_rejected",
+        JUMP_PROOF_REJECTED.format(task_id=task.id),
+        dedupe_key=f"jump.proof_rejected:{jump.id}",
+        payload={"task_id": task.id, "jump_id": jump.id},
     )

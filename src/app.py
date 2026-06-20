@@ -54,12 +54,14 @@ def create_app() -> FastAPI:
     from routers import tasks as tasks_router
     from routers import users as users_router
     from routers import verification as verification_router
+    from routers import wallet as wallet_router
 
     app.include_router(health_router.router)
     app.include_router(auth_router.router)
     app.include_router(phone_router.router)
     app.include_router(users_router.router)
     app.include_router(verification_router.router)
+    app.include_router(wallet_router.router)
     # clarifier before tasks: /tasks/drafts must match before /tasks/{task_id}
     app.include_router(clarifier_router.router)
     app.include_router(tasks_router.router)

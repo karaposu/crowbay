@@ -32,6 +32,7 @@ def launch_task(db: Session, owner: User, data: TaskCreate) -> Task:
         category=data.category,
         accept_jumpers_manually=data.accept_jumpers_manually,
         launcher_review=data.launcher_review,
+        auto_release=data.auto_release,
         # exclude_unset: persist exactly what the Launcher sent, nothing synthesized
         filters=data.filters.model_dump(exclude_unset=True) if data.filters else None,
         operation_requirements=data.operation_requirements,

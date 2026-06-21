@@ -37,6 +37,7 @@ JUMP_PENDING = "⏳ A Jumper applied to your task #{task_id} — approve or decl
 TASK_FULL = "🔵 Your task #{task_id} is full — all {num_jumpers} slot(s) taken."
 JUMP_PAID = "💸 You earned {amount} for task #{task_id} — it's in your balance."
 JUMP_PROOF_REJECTED = "❌ Your proof for task #{task_id} wasn't accepted."
+JUMP_APPROVED_PENDING = "✅ Proof approved for task #{task_id} — payout pending release."
 
 
 def notify(
@@ -148,6 +149,22 @@ def notify_jump_paid(db: Session, task: Task, jump: Jump, amount) -> None:
         JUMP_PAID.format(amount=amount, task_id=task.id),
         dedupe_key=f"jump.paid:{jump.id}",
         payload={"task_id": task.id, "jump_id": jump.id, "amount": str(amount)},
+    )
+
+
+def notify_jump_approved_pending(db: Session, task: Task, jump: Jump) -> None:
+    """Verified but HELD (auto_release=False): the work is approved, payout pending an
+    operator release."""
+    jumper = db.get(User, jump.jumper_id)
+    if jumper is None:
+        return
+    notify(
+        db,
+        jumper,
+        "jump.approved_pending",
+        JUMP_APPROVED_PENDING.format(task_id=task.id),
+        dedupe_key=f"jump.approved_pending:{jump.id}",
+        payload={"task_id": task.id, "jump_id": jump.id},
     )
 
 

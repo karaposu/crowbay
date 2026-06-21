@@ -51,6 +51,9 @@ class TaskCreate(BaseModel):
     category: str | None = Field(default=None, max_length=50)
     accept_jumpers_manually: bool = False
     launcher_review: bool = False
+    # True (default): pay the Jumper automatically on a VERIFIED verdict.
+    # False: hold the payout in escrow until the operator releases it.
+    auto_release: bool = True
     filters: TaskFilters | None = None
     operation_requirements: list[str] | None = None
     other_requirements: list[str] | None = None
@@ -87,6 +90,7 @@ class TaskRead(BaseModel):
     category: str | None
     accept_jumpers_manually: bool
     launcher_review: bool
+    auto_release: bool
     filters: dict | None
     operation_requirements: list[str] | None
     other_requirements: list[str] | None

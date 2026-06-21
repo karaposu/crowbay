@@ -42,12 +42,13 @@ from sqlalchemy.orm import Session
 
 from db.models import Jump, Payment, PaymentStatus, PaymentType, Task
 from db.models.settlement import Settlement, SettlementOutcome
-from services import commission, ledger
+from services import commission, ledger, system_account
 from services.settlement_backend import get_backend
 
 # The ledger types that DRAW against a task's escrow hold (conservation sums
-# these). COMMISSION is NOT a draw — it's the platform's cut taken from the
-# Jumper's gross payout, accounted on the Jumper side, outside the hold.
+# these). The commission rows are NOT draws — COMMISSION (−, Jumper) +
+# COMMISSION_CREDIT (+, system) are a transfer of the platform's cut out of the
+# Jumper's already-paid gross, outside the hold.
 _DRAW_TYPES = (PaymentType.PAYOUT.value, PaymentType.REFUND.value)
 
 
@@ -125,12 +126,23 @@ def settle_jump(
         )
         comm = commission.commission_for(share, Decimal(str(task.commission_rate or 0)))
         if comm > 0:
+            # The commission is a TRANSFER from the Jumper to the platform's reserved
+            # system account: COMMISSION (−comm, Jumper) + COMMISSION_CREDIT (+comm,
+            # system) net zero, so the platform's revenue is a real account balance.
             ledger.record_payment(
                 db,
                 user_id=jump.jumper_id,
                 coin_ticker=coin,
                 amount=comm,
                 payment_type=PaymentType.COMMISSION,
+                task_id=task.id,
+            )
+            ledger.record_payment(
+                db,
+                user_id=system_account.system_user(db).id,
+                coin_ticker=coin,
+                amount=comm,
+                payment_type=PaymentType.COMMISSION_CREDIT,
                 task_id=task.id,
             )
     else:  # SettlementOutcome.REFUND — the share goes back to the Launcher.

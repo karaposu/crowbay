@@ -37,13 +37,18 @@ def rule_jump(
     verdict: str,
     *,
     coin: str = ledger.POINTS,
-) -> tuple[Jump, Settlement]:
-    """Operator-gated. Settle the jump (payout|refund), then flip it to its
-    terminal status.
+) -> tuple[Jump, Settlement | None]:
+    """Operator-gated. Rule a SUBMITTED jump, then flip it to its terminal status.
 
-    Settle FIRST so a refused settlement (e.g. over-release) leaves the jump
-    SUBMITTED and re-rulable. The settlement engine is idempotent per jump; a
-    repeat ruling is additionally blocked here by the SUBMITTED guard, so an
+    Settlement timing depends on the task's release-wiring (G1, ``Task.auto_release``):
+    - REJECTED → always refund the Launcher now (a refund is never held).
+    - VERIFIED + auto_release → pay the Jumper now (the default).
+    - VERIFIED + NOT auto_release → flip to VERIFIED but HOLD the payout in escrow;
+      the operator releases it later via ``release_jump``. Returns ``settled = None``.
+
+    When it settles, it settles FIRST so a refused settlement (e.g. over-release)
+    leaves the jump SUBMITTED and re-rulable. The settlement engine is idempotent per
+    jump; a repeat ruling is additionally blocked here by the SUBMITTED guard, so an
     operator double-click can neither double-pay nor flip a settled verdict.
     """
     if operator.id not in settings.OPERATOR_USER_IDS:
@@ -57,8 +62,40 @@ def rule_jump(
         raise HTTPException(status.HTTP_409_CONFLICT, f"Jump is {jump.status}, not submitted")
 
     new_status, outcome = _VERDICT_MAP[verdict]
-    settled = settlement.settle_jump(db, jump, outcome, coin=coin)
+    # Settle now on a refund (never held) or when the task auto-releases; otherwise
+    # flip to VERIFIED and hold the payout for a separate release.
+    settled = None
+    if outcome == SettlementOutcome.REFUND or task.auto_release:
+        settled = settlement.settle_jump(db, jump, outcome, coin=coin)
     jump.status = new_status
     jump.resolved_at = utcnow()
+    db.flush()
+    return jump, settled
+
+
+def release_jump(
+    db: Session,
+    operator: User,
+    task: Task,
+    jump_id: int,
+    *,
+    coin: str = ledger.POINTS,
+) -> tuple[Jump, Settlement]:
+    """Operator-gated. Release a HELD payout — settle a VERIFIED jump whose task held
+    its payment (``auto_release=False``). Pays the Jumper exactly once.
+
+    Idempotent: an already-settled jump returns its existing settlement (the engine is
+    keyed exactly-once per jump), so a double-click cannot double-pay. Only a VERIFIED
+    jump can be released (a held jump is approved-but-unpaid); other statuses 409.
+    """
+    if operator.id not in settings.OPERATOR_USER_IDS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Operator access required")
+    jump = db.get(Jump, jump_id)
+    if jump is None or jump.task_id != task.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Jump not found")
+    if jump.status != JumpStatus.VERIFIED.value:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Jump is {jump.status}, not verified")
+
+    settled = settlement.settle_jump(db, jump, SettlementOutcome.PAYOUT, coin=coin)
     db.flush()
     return jump, settled

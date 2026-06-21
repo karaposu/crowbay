@@ -234,15 +234,49 @@ def rule_jump_verdict(
         actor_id=operator.id,
         target_type="jump",
         target_id=jump.id,
-        payload={"task_id": task.id, "verdict": body.outcome, "outcome": settled.outcome},
+        payload={
+            "task_id": task.id,
+            "verdict": body.outcome,
+            "outcome": settled.outcome if settled else "held",
+        },
         request_id=_request_id(request),
     )
-    if settled.outcome == SettlementOutcome.PAYOUT:
+    if settled is None:
+        # VERIFIED but held (auto_release=False) — approved, payout pending release.
+        notifications.notify_jump_approved_pending(db, task, jump)
+    elif settled.outcome == SettlementOutcome.PAYOUT:
         share = Decimal(str(task.you_earn))
         net = share - commission.commission_for(share, task.commission_rate or 0)
         notifications.notify_jump_paid(db, task, jump, net)
     else:
         notifications.notify_proof_rejected(db, task, jump)
+    return jump
+
+
+@router.post("/{task_id}/jumps/{jump_id}/release", response_model=JumpRead)
+def release_jump_payment(
+    task_id: int,
+    jump_id: int,
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> JumpRead:
+    """Operator-gated: release a HELD payout — settle a VERIFIED jump whose task held
+    the payment (auto_release=False) and pay the Jumper. Idempotent per jump."""
+    task = task_service.get_task(db, task_id)
+    jump, settled = verdict_service.release_jump(db, operator, task, jump_id)
+    audit.record(
+        db,
+        "task.jump_released",
+        actor_id=operator.id,
+        target_type="jump",
+        target_id=jump.id,
+        payload={"task_id": task.id},
+        request_id=_request_id(request),
+    )
+    share = Decimal(str(task.you_earn))
+    net = share - commission.commission_for(share, task.commission_rate or 0)
+    notifications.notify_jump_paid(db, task, jump, net)
     return jump
 
 

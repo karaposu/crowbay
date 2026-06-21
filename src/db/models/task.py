@@ -46,6 +46,11 @@ class Task(Base):
 
     accept_jumpers_manually = Column(Boolean, nullable=False, default=False)
     launcher_review = Column(Boolean, nullable=False, default=False)
+    # Release wiring (G1). True (default) = a VERIFIED verdict settles + pays the
+    # Jumper immediately. False = the verdict marks the work approved but HOLDS the
+    # money in escrow until the operator releases it (services.verdict.release_jump).
+    # Reject always refunds immediately, regardless of this flag.
+    auto_release = Column(Boolean, nullable=False, default=True)
 
     # Clarifier output contract (catalog §6): the consensus snapshot's
     # normalized slots (actions, end_state, bound, target) copied from the

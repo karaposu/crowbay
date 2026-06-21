@@ -29,6 +29,11 @@ class User(Base):
     phone_number = Column(String(20), unique=True, nullable=True, index=True)
     phone_verified_at = Column(DateTime(timezone=True), nullable=True)
     notifications_muted = Column(Boolean, nullable=False, default=False)
+    # Reserved PLATFORM account: the "system" user that holds the commission reserve
+    # and is the counterparty for platform-absorbed dispute losses. Exactly one row;
+    # not a marketplace participant (no launcher/jumper actions) and excluded from the
+    # users list + the per-user money-position aggregates (its balance IS the reserve).
+    is_system = Column(Boolean, nullable=False, default=False)
     # When the user consented to KYC / identity-data processing (Proof Uploading
     # R2). NULL = no consent yet; required before any proof upload.
     kyc_consent_at = Column(DateTime(timezone=True), nullable=True)

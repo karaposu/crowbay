@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(RequestIDMiddleware)
 
+    from routers import admin as admin_router
     from routers import auth as auth_router
     from routers import clarifier as clarifier_router
     from routers import health as health_router
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(users_router.router)
     app.include_router(verification_router.router)
     app.include_router(wallet_router.router)
+    app.include_router(admin_router.router)
     # clarifier before tasks: /tasks/drafts must match before /tasks/{task_id}
     app.include_router(clarifier_router.router)
     app.include_router(tasks_router.router)

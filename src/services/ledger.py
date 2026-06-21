@@ -32,6 +32,7 @@ _SIGN: dict[str, int] = {
     PaymentType.WITHDRAWAL.value: -1,
     PaymentType.ESCROW_HOLD.value: -1,
     PaymentType.COMMISSION.value: -1,
+    PaymentType.COMMISSION_CREDIT.value: +1,  # the system account's receipt of commission
     PaymentType.REFUND.value: +1,
 }
 

@@ -13,7 +13,11 @@ class PaymentType(str, enum.Enum):
     WITHDRAWAL = "withdrawal"
     ESCROW_HOLD = "escrow_hold"
     PAYOUT = "payout"
-    COMMISSION = "commission"
+    COMMISSION = "commission"  # the platform's cut, deducted from the Jumper (−1)
+    # The platform's RECEIPT of that cut, credited to the reserved system account (+1).
+    # COMMISSION (−1, Jumper) + COMMISSION_CREDIT (+1, system) = a balanced transfer, so
+    # the platform's revenue is a real account balance, not a derived aggregate.
+    COMMISSION_CREDIT = "commission_credit"
     REFUND = "refund"  # release a held share back to the Launcher (+1, like a deposit)
 
 

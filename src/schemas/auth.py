@@ -49,3 +49,17 @@ class PhoneVerifyCode(BaseModel):
 
 class Msg(BaseModel):
     msg: str
+
+
+class MeRead(BaseModel):
+    """The session payload the staff dashboard reads (the capability shim).
+
+    Identity for the top bar + the capability set the UI gates on. `capabilities`
+    is the swappable contract — today derived from the flat operator gate, later
+    from a role model, with the same names (see services.capabilities)."""
+
+    id: int
+    email: EmailStr | None
+    name: str | None
+    is_operator: bool
+    capabilities: list[str]

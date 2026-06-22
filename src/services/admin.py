@@ -23,7 +23,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from config import settings
 from db.models import (
     Jump,
     JumpStatus,
@@ -48,13 +47,17 @@ from schemas.admin import (
     UserRow,
     VerdictQueueRow,
 )
-from services import blobstore, ledger, system_account
+from services import blobstore, capabilities, ledger, system_account
 
 _UPLOADED = "uploaded"  # UserProof.status awaiting operator extraction
 
 
 def require_operator(operator: User) -> None:
-    if operator.id not in settings.OPERATOR_USER_IDS:
+    # Shares the ONE operator predicate with the capability shim
+    # (services.capabilities.is_operator) so the gate the UI reads (/auth/me) and
+    # the gate the API enforces can't drift. When the role model lands, both move
+    # together — the shim re-sources, the gates move to require(<capability>).
+    if not capabilities.is_operator(operator):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Operator access required")
 
 

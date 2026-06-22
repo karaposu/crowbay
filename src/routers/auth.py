@@ -11,6 +11,7 @@ from db.models import User
 from routers.deps import get_current_user
 from schemas.auth import (
     LoginRequest,
+    MeRead,
     Msg,
     PasswordResetConfirm,
     PasswordResetRequest,
@@ -19,7 +20,7 @@ from schemas.auth import (
     TelegramBridgeRequest,
     TokenPair,
 )
-from services import audit, emailer
+from services import audit, capabilities, emailer
 from services import auth as auth_service
 from services.auth import TokenPurpose
 
@@ -63,6 +64,22 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)) -
 def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> dict:
     user = auth_service.get_user_from_token(db, body.refresh_token, TokenPurpose.REFRESH)
     return auth_service.token_pair(user.id)
+
+
+@router.get("/me", response_model=MeRead)
+def me(user: User = Depends(get_current_user)) -> MeRead:
+    """The session payload the staff dashboard reads — identity + the capability
+    set the UI gates on (the keystone shim, see services.capabilities). Any
+    authenticated user may call it; a non-operator simply carries no capabilities.
+    """
+    caps = capabilities.capabilities_for(user)
+    return MeRead(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        is_operator=capabilities.is_operator(user),
+        capabilities=sorted(c.value for c in caps),
+    )
 
 
 @router.get("/verify-email", response_model=Msg)

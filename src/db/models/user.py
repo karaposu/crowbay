@@ -1,9 +1,25 @@
 # filepath: src/db/models/user.py
 
+from enum import Enum
+
 from sqlalchemy import Boolean, Column, DateTime, Integer, String
 from sqlalchemy.orm import relationship
 
 from db.base import Base, utcnow
+
+
+class Role(str, Enum):
+    """A staff role on the User — the money-sensitivity "diamond" (the deferred
+    role-authority backend). A SINGLE role per user; ``None`` (no role) = a
+    non-staff user (a member — Telegram users are never staff). ``is_system`` is
+    ORTHOGONAL (a reserved-platform-account flag, not a staff role).
+
+    Capabilities derive from the role via ``services.capabilities.ROLE_CAPABILITIES``;
+    ``admin``'s set is the union of all (so admin functionally covers everyone)."""
+
+    ADMIN = "admin"          # PLATFORM — money supply / solvency / staff
+    OPERATOR = "operator"    # MONEY — release / dispute / edit-task
+    MODERATOR = "moderator"  # WORK — verify proofs / extract attributes / admit
 
 
 class User(Base):
@@ -34,6 +50,12 @@ class User(Base):
     # not a marketplace participant (no launcher/jumper actions) and excluded from the
     # users list + the per-user money-position aggregates (its balance IS the reserve).
     is_system = Column(Boolean, nullable=False, default=False)
+    # Staff role (the deferred role-authority backend, EXPAND phase). NULL = non-staff
+    # (a member). One role per user; capabilities derive from it via
+    # services.capabilities.ROLE_CAPABILITIES. Stored as the Role enum's string value;
+    # orthogonal to is_system. The money-path gates still read OPERATOR_USER_IDS
+    # directly until Phase 2 (MIGRATE) cuts them over to require_capability.
+    role = Column(String(20), nullable=True)
     # When the user consented to KYC / identity-data processing (Proof Uploading
     # R2). NULL = no consent yet; required before any proof upload.
     kyc_consent_at = Column(DateTime(timezone=True), nullable=True)

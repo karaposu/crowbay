@@ -7,7 +7,7 @@ from db.deps import get_db
 from db.models import User
 from routers.deps import get_current_user
 from schemas.auth import Msg
-from schemas.verification import ProofUploadIn, RejectIn, VerifyIn
+from schemas.verification import FlagIn, ProofUploadIn, RejectIn, VerifyIn
 from services import audit
 from services import verification as verification_service
 
@@ -120,3 +120,50 @@ def operator_reject(
         request_id=getattr(request.state, "request_id", None),
     )
     return {"msg": f"Rejected {count} proof(s)"}
+
+
+@router.post("/{user_id}/flag", response_model=Msg)
+def operator_flag(
+    user_id: int,
+    body: FlagIn,
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Operator-gated: FLAG a user's pending proofs for a second review — a
+    non-terminal hold (escalate, don't decide). Reversible via /unflag."""
+    subject = _subject(db, user_id)
+    count = verification_service.flag_proofs(db, operator, subject, reason=body.reason)
+    audit.record(
+        db,
+        "verification.flagged",
+        actor_id=operator.id,
+        target_type="user",
+        target_id=user_id,
+        payload={"reason": body.reason, "count": count},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return {"msg": f"Flagged {count} proof(s) for review"}
+
+
+@router.post("/{user_id}/unflag", response_model=Msg)
+def operator_unflag(
+    user_id: int,
+    request: Request,
+    operator: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Operator-gated: return a user's flagged proofs to the active extraction queue
+    (the resurface half of flag)."""
+    subject = _subject(db, user_id)
+    count = verification_service.unflag_proofs(db, operator, subject)
+    audit.record(
+        db,
+        "verification.unflagged",
+        actor_id=operator.id,
+        target_type="user",
+        target_id=user_id,
+        payload={"count": count},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return {"msg": f"Returned {count} proof(s) to the queue"}

@@ -62,25 +62,37 @@ async def on_file(message: Message, state: FSMContext, api: ApiClient) -> None:
     task_id = data.get("task_id")
     await state.clear()
 
-    # The byte-free ingest needs the self-hosted gateway: in --local mode
-    # get_file downloads to the shared volume and returns a LOCAL path the
-    # backend reads (routes R1/R2/R5). Without it, keep the "received" stub.
-    if not (settings.PROOF_UPLOAD_ENABLED and settings.TELEGRAM_API_BASE):
+    # Until proof upload is enabled, accepted files get the "received" stub.
+    if not settings.PROOF_UPLOAD_ENABLED:
         await message.answer(texts.SUBMIT_RECEIVED_STUB.format(task_id=task_id))
         return
 
-    # R4 — the file path. Forward only the REFERENCE (the gateway's local path);
-    # the backend reads the bytes from the shared volume — the bot never handles
+    # Two ingest paths (proofs.py): gateway = forward the local PATH (the backend
+    # reads the shared volume; the bot never handles the bytes); native (no
+    # gateway) = the bot downloads the bytes (<= TG_FILE_LIMIT_MB) and uploads
     # them. API errors surface via the registered error_handler middleware.
     tg_file = await message.bot.get_file(file.file_id)
-    await api.submit_proof(
-        message.from_user.id,
-        task_id,
-        file_path=tg_file.file_path,
-        mime_type=getattr(file, "mime_type", None),
-        file_size=size,
-        file_unique_id=file.file_unique_id,
-    )
+    if settings.TELEGRAM_API_BASE:
+        # gateway: --local get_file wrote to the shared volume; forward the path.
+        await api.submit_proof(
+            message.from_user.id,
+            task_id,
+            file_path=tg_file.file_path,
+            mime_type=getattr(file, "mime_type", None),
+            file_size=size,
+            file_unique_id=file.file_unique_id,
+        )
+    else:
+        # native: download the bytes via Telegram's Bot API, upload them directly.
+        buf = await message.bot.download_file(tg_file.file_path)
+        payload = buf.read() if buf is not None else b""
+        await api.submit_proof_bytes(
+            message.from_user.id,
+            task_id,
+            data=payload,
+            filename=f"jump-{task_id}-{file.file_unique_id}",
+            mime_type=getattr(file, "mime_type", None),
+        )
     await message.answer(texts.SUBMIT_DONE.format(task_id=task_id))
 
 

@@ -25,3 +25,11 @@ class VerifyIn(BaseModel):
 
 class RejectIn(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
+
+
+class FlagIn(BaseModel):
+    """Flag a user's pending proofs for a SECOND review — a non-terminal hold
+    (escalate, don't decide). Same shape as RejectIn but a distinct, reversible
+    disposition (unflag returns the proofs to the queue)."""
+
+    reason: str = Field(min_length=1, max_length=500)

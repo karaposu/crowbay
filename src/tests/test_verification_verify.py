@@ -147,6 +147,81 @@ def test_reject_marks_proofs_rejected(db_session, seeded, monkeypatch):
     assert updated.rejection_reason == "blurry ID"
 
 
+def test_flag_parks_proofs_then_unflag_returns_them(db_session, seeded, monkeypatch):
+    operator = _user(db_session, "op6@x.com")
+    subject = _user(db_session, "sub6@x.com")
+    monkeypatch.setattr(settings, "OPERATOR_USER_IDS", [operator.id])
+    proof = _uploaded_proof(db_session, subject)
+
+    n = verification_service.flag_proofs(
+        db_session, operator, subject, reason="needs a second look"
+    )
+    assert n == 1
+    flagged = db_session.get(UserProof, proof.id)
+    assert flagged.status == "flagged"
+    assert flagged.rejection_reason == "needs a second look"  # the disposition note
+
+    # flag is NON-TERMINAL — unflag returns the proof to the active queue, clean.
+    m = verification_service.unflag_proofs(db_session, operator, subject)
+    assert m == 1
+    back = db_session.get(UserProof, proof.id)
+    assert back.status == "uploaded"
+    assert back.rejection_reason is None
+    assert back.processed_at is None
+
+
+def test_flag_is_non_terminal_verify_does_not_consume_flagged(db_session, seeded, monkeypatch):
+    # Carefulness: a flagged proof is HELD, not silently consumed by save/reject
+    # (verify_user / reject_proofs only touch 'uploaded'). It resolves only after unflag.
+    operator = _user(db_session, "op7@x.com")
+    subject = _user(db_session, "sub7@x.com")
+    monkeypatch.setattr(settings, "OPERATOR_USER_IDS", [operator.id])
+    proof = _uploaded_proof(db_session, subject)
+    verification_service.flag_proofs(db_session, operator, subject, reason="hold")
+
+    verification_service.verify_user(
+        db_session, operator, subject, attributes={"gender": "female"}, identity_confirmed=True
+    )
+    still = db_session.get(UserProof, proof.id)
+    assert still.status == "flagged"  # untouched by verify while held
+
+
+def test_flag_requires_operator(db_session, seeded, monkeypatch):
+    notop = _user(db_session, "notop2@x.com")
+    subject = _user(db_session, "sub8@x.com")
+    monkeypatch.setattr(settings, "OPERATOR_USER_IDS", [])
+    with pytest.raises(HTTPException) as exc:
+        verification_service.flag_proofs(db_session, notop, subject, reason="x")
+    assert exc.value.status_code == 403
+
+
+def test_operator_flag_unflag_endpoints_e2e(client, register, db_session, monkeypatch):
+    # All db_session setup is committed BEFORE any API call (SQLite single-writer:
+    # interleaving db_session writes with the API connection deadlocks). After commit
+    # we touch only the API — ids included (op via /users/me, sub captured pre-commit).
+    seed(db_session)
+    subject = _user(db_session, "flagsub@x.com")
+    pt = db_session.query(ProofType).filter_by(proof_name="government_id_photo").one()
+    db_session.add(UserProof(
+        user_id=subject.id, proof_type_id=pt.id, status="uploaded",
+        file_hash="x", locator="loc-e2e", storage_backend="encrypted_user_proof",
+    ))
+    sub_id = subject.id
+    db_session.commit()
+
+    op_h, _ = register("flagop@x.com")
+    op_id = client.get("/users/me", headers=op_h).json()["id"]
+    monkeypatch.setattr(settings, "OPERATOR_USER_IDS", [op_id])
+
+    r = client.post(f"/verification/{sub_id}/flag", json={"reason": "blurry, escalate"}, headers=op_h)
+    assert r.status_code == 200, r.text
+    assert "Flagged 1" in r.json()["msg"]
+
+    u = client.post(f"/verification/{sub_id}/unflag", headers=op_h)
+    assert u.status_code == 200, u.text
+    assert "Returned 1" in u.json()["msg"]
+
+
 def test_operator_verify_endpoint_e2e(client, register, db_session, monkeypatch):
     """The operator endpoint over HTTP: gate (403), unknown subject (404), and a
     successful verify. The API uses a separate connection, so the seed is committed."""

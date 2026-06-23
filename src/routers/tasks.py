@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -320,6 +320,36 @@ def submit_proof(
         target_type="jump",
         target_id=jump.id,
         payload={"task_id": task.id, "status": jump.status},
+        request_id=_request_id(request),
+    )
+    return jump
+
+
+@router.post("/{task_id}/submit-proof/upload", response_model=JumpRead)
+def submit_proof_upload(
+    task_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> JumpRead:
+    """NATIVE proof ingest (launchable-MVP first-pilot path): the bot downloaded
+    the recording (bounded by the Telegram cap) and uploaded the BYTES here — no
+    self-hosted gateway / shared volume. The size is re-checked server-side. The
+    gateway path-reference endpoint above stays for large files when the gateway
+    is configured."""
+    task = task_service.get_task(db, task_id)
+    data = file.file.read()  # sync read off the SpooledTemporaryFile (sync endpoint)
+    jump = proof_service.submit_proof_bytes(
+        db, task, user, data=data, mime_type=file.content_type
+    )
+    audit.record(
+        db,
+        "task.proof_submitted",
+        actor_id=user.id,
+        target_type="jump",
+        target_id=jump.id,
+        payload={"task_id": task.id, "status": jump.status, "via": "native"},
         request_id=_request_id(request),
     )
     return jump

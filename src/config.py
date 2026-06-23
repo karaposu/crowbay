@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_MINUTES: int = 30
     REFRESH_TOKEN_DAYS: int = 14
     EMAIL_TOKEN_HOURS: int = 48
+    # --- bootstrap admin (the Operator's Seat has no public signup) ---
+    # The FIRST staff admin, seeded idempotently by `python -m db.seed_admin`.
+    # The password comes from the environment (.env, gitignored) — NEVER committed
+    # source, since anything committed lives in git history forever. Leaving
+    # ADMIN_PASSWORD unset disables the seed.
+    ADMIN_EMAIL: str = "admin@crowdjump.com"
+    ADMIN_NAME: str = "admin"
+    ADMIN_PASSWORD: str | None = None
     ENV: str = "dev"
     LOG_LEVEL: str = "INFO"
     # --- Telegram bot (separate process; the bot is a pure API client) ---
@@ -124,8 +132,19 @@ class Settings(BaseSettings):
             )
         return self
 
+    # Dev web client origins. Starlette matches each EXACTLY, so the loopback
+    # hostname variants are listed explicitly: `python -m http.server` binds :: and
+    # prints the http://[::]:5174 URL, while browsers may resolve localhost to either
+    # IP family. localhost / 127.0.0.1 / [::] / [::1] all point at the same dev server.
     CORS_ORIGINS: list[str] = [
+        # fe/ — the member dev web client (:5173)
         "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        # fe-admin/ — the staff dashboard / Operator's Seat (:5174)
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+        "http://[::]:5174",
+        "http://[::1]:5174",
         "http://localhost:8080",
     ]
 

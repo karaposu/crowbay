@@ -119,6 +119,21 @@ def parse_filters(filters: dict | None) -> ParsedFilters:
     return pf
 
 
+def constrained_fields(pf: ParsedFilters) -> set[str]:
+    """The canonical attribute field-names a parsed filter CONSTRAINS — the inverse of
+    the matcher, used to derive which verifications a task requires (the dashboard's
+    task-bond). Advanced filters aren't parsed here, so they contribute nothing (no
+    bond) — best-effort over basic filters only."""
+    fields: set[str] = set()
+    if pf.gender:
+        fields.add(FIELD_GENDER)
+    if pf.birth_latest or pf.birth_earliest:
+        fields.add(FIELD_BIRTH_DATE)
+    if pf.has_location:
+        fields.update((FIELD_COUNTRY, FIELD_CITY))
+    return fields
+
+
 # --- SQL mode -----------------------------------------------------------
 
 

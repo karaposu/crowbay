@@ -159,6 +159,16 @@ class ApiClient:
             json={"file_path": file_path, "mime_type": mime_type,
                   "file_size": file_size, "file_unique_id": file_unique_id})
 
+    async def submit_proof_bytes(
+        self, tg_id: int, task_id: int, *, data: bytes,
+        filename: str = "recording", mime_type: str | None = None,
+    ) -> dict:
+        """Native ingest: upload the recording BYTES (no gateway). Used when the
+        self-hosted Telegram gateway is not configured."""
+        return await self._request(
+            "POST", f"/tasks/{task_id}/submit-proof/upload", tg_id,
+            files={"file": (filename, data, mime_type or "application/octet-stream")})
+
     # --- identity verification (Proof Uploading R2) -----------------------
 
     async def accept_consent(self, tg_id: int) -> dict:

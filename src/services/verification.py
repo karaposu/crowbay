@@ -44,6 +44,21 @@ _FIELD_VERIFICATION = {
 }
 _BASIC_IDENTITY = "basic_identity"
 
+# The reverse of _FIELD_VERIFICATION: which demographic attribute keys an operator
+# fills to grant a given verification. The dashboard extraction editor reads this to
+# show the right keys per verification. basic_identity is granted by the operator's
+# identity-confirm (a face-match attestation), not by a demographic key.
+_VERIFICATION_FIELDS: dict[str, list[str]] = {}
+for _field, _vname in _FIELD_VERIFICATION.items():
+    _VERIFICATION_FIELDS.setdefault(_vname, []).append(_field)
+
+
+def attribute_keys_for(verification_name: str) -> list[str]:
+    """The demographic attribute key(s) an operator fills to grant this verification
+    (e.g. age_verification -> ['birth_date']). Empty for basic_identity (granted via
+    the identity-confirm attestation, not a key)."""
+    return sorted(_VERIFICATION_FIELDS.get(verification_name, []))
+
 
 def record_consent(db: Session, user: User) -> None:
     """Record the user's consent to KYC / identity-data processing (idempotent —
@@ -227,5 +242,44 @@ def reject_proofs(db: Session, operator: User, user: User, *, reason: str) -> in
         proof.status = "rejected"
         proof.rejection_reason = reason
         proof.processed_at = now
+    db.flush()
+    return len(proofs)
+
+
+def flag_proofs(db: Session, operator: User, user: User, *, reason: str) -> int:
+    """Flag a user's pending proofs for a SECOND review — a NON-TERMINAL hold
+    (escalate, don't decide). Marks them 'flagged' with the operator's note; writes
+    no attributes and rejects nothing. A flagged proof leaves the active extraction
+    queue but stays visible on the user's extraction view; unflag_proofs returns it.
+    Operator-gated. (Mirrors reject_proofs — only the status differs, and it's
+    reversible. `rejection_reason` doubles as the disposition note.)"""
+    _require_operator(operator)
+    proofs = (
+        db.query(UserProof)
+        .filter(UserProof.user_id == user.id, UserProof.status == "uploaded")
+        .all()
+    )
+    now = utcnow()
+    for proof in proofs:
+        proof.status = "flagged"
+        proof.rejection_reason = reason  # the disposition note (flag reason)
+        proof.processed_at = now
+    db.flush()
+    return len(proofs)
+
+
+def unflag_proofs(db: Session, operator: User, user: User) -> int:
+    """Return a user's flagged proofs to the active extraction queue (the resurface
+    half of flag — flag is non-terminal). Clears the flag note. Operator-gated."""
+    _require_operator(operator)
+    proofs = (
+        db.query(UserProof)
+        .filter(UserProof.user_id == user.id, UserProof.status == "flagged")
+        .all()
+    )
+    for proof in proofs:
+        proof.status = "uploaded"
+        proof.rejection_reason = None
+        proof.processed_at = None
     db.flush()
     return len(proofs)

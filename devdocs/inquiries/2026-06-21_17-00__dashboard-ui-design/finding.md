@@ -9,7 +9,7 @@ effort: unknown
 
 Crowdjump is a Telegram marketplace where task-posters ("Launchers") pay verified humans ("Jumpers") in crypto or test-points for small digital tasks, each proven by a screen recording. The backend for the staff side of this — the admin dashboard, called "the Operator's Seat" — is already built and settled. This inquiry asks the **front-of-house** question the user posed: *how should the dashboard's user interface be?* Specifically — it is a **separate web page** (not the Telegram bot that regular members use); what **pages/sections** should it have; what **kind of design** makes sense; how should **login and signup** look; and what **separation** between different staff makes sense.
 
-The goal is to fix the **design** (the information architecture: the pages, what each contains, the role-based separation, the auth flow, and the visual character) so that the eventual frontend build has a correct target. The actual frontend build — choosing a framework, writing the components — is the **next layer and stays deferred**; no frontend code exists yet.
+The goal is to fix the **design** (the information architecture: the pages, what each contains, the role-based separation, the auth flow, and the visual character) so that the eventual frontend build has a correct target. The actual frontend build — writing the components — is the **next layer and stays deferred**. (No *staff-dashboard* frontend exists yet; there **is** a separate member web client at `fe/` whose plain-JS plumbing the dashboard should reuse — see the Correction section below. The "no frontend / choose a framework" framing here was a wrong premise, corrected there.)
 
 ## Finding Summary
 
@@ -25,7 +25,26 @@ The goal is to fix the **design** (the information architecture: the pages, what
 
 - **Three honesty corrections came out of testing the design against the real code** (detailed in Reasoning and Next Actions): (1) the unified Inbox must be a **view-only merge** over the existing typed backend endpoints, never a new merged backend endpoint; (2) the capability model is a cheap, correct UI commitment now, but its eventual "registry" source **does not exist yet** and must be named as a future dependency, not a present fact; (3) the existing `/auth/register` endpoint is **currently open to the public** — a security-relevant gap the staff-only model must flag and route back to the backend.
 
-- **The build stays deferred and that is correct.** The user asked how the UI *should be*; this finding fixes that target. Building it (framework, components) waits for the frontend to be revived. Polish items (keyboard-driven batch review, two-factor auth, magic-link login) are deferred with explicit triggers.
+- **The build stays deferred and that is correct.** The user asked how the UI *should be*; this finding fixes that target. Building it waits for the frontend to be revived. Polish items (keyboard-driven batch review, two-factor auth, magic-link login) are deferred with explicit triggers. **(Correction — the project is *not* frontend-greenfield; see the next section.)**
+
+## Correction (post-finding) — the project is NOT frontend-greenfield; `fe/` exists
+
+This finding (and its surfacing step) assumed the project had **no frontend** ("greenfield"). That premise is **wrong** — there is an existing frontend at `fe/`. This section was added after the finding concluded, on inspecting the filesystem.
+
+**What `fe/` is.** A **dev web client for MEMBERS** (Launchers/Jumpers) — a deliberately throwaway, **vanilla-JS, no-build** thin client (`fe/index.html` + `fe/app.js` ~30 KB, no framework, no `package.json`) that **mimics the Telegram bot** in a browser: chat bubbles, inline keyboards, the launch wizard, browse/jump, my-tasks/my-jumps, profile, the phone-OTP flow, and the clarifier card. It talks to the REST API at `localhost:8000`, stores a token pair in `localStorage`, and copies its wording from `src/bot/texts.py`. Its own devdocs (`fe/devdocs/webapp_page.md`) state the intent: *"Tests the API, not the bot … if it ever needs a framework, that's the signal it's becoming the real web app and deserves its own BOM."*
+
+**The finding's CONCLUSION still holds — `fe/` confirms it.** This finding scoped the "member web-portal" OUT as *a separate app — different audience, public signup, different IA.* `fe/` **is exactly that**: the member side, a chat UI with public `/auth/register`, using `/users/me` + the `/tasks/*` member endpoints. It is **not** the staff dashboard and does not become it. So the staff/member split this finding drew is correct and already realized in the tree.
+
+**What the correction changes — two things:**
+
+1. **"Framework choice" is largely answered, not open.** The Refinement Trigger that left the kit/framework "to decide at build time" now has a **project precedent**: `fe/` is plain JS + a hand-rolled `api()` fetch wrapper, no build step, served static, with CORS already allowing localhost dev origins. The staff dashboard should follow the same posture (plain JS, no build) until it *proves* it needs a framework — exactly the bar `fe/`'s own devdocs set.
+
+2. **The staff dashboard should be a SIBLING of `fe/`, reusing its plumbing.** Build it as e.g. `fe-admin/` (or `fe/admin/`), copying the audience-neutral conventions: the **`api(path, {method, body})` wrapper with the 401 → `/auth/refresh` → retry-once** trick, the **`localStorage` token-pair** pattern, the **error-as-toast** handling, and the **CORS / static-serve** setup. Then diverge on what is genuinely different (which is what keeps them separate apps):
+   - **IA** — `fe/` is a single-column 480 px **chat** UI; the dashboard is the **ops console** (sidebar + topbar + Board + the three-pane Inbox).
+   - **Auth** — `fe/` has **public register + login** and reads **`/users/me`**; the dashboard has **login + accept-invite, NO register**, and reads **`/auth/me`** for its capability set (the shim — which `fe/` does not use).
+   - **API surface** — `fe/` calls `/tasks/*` + `/users/me` (member); the dashboard calls `/admin/*` worklists + the action POSTs (staff).
+
+**Net:** "deferred" was right; "greenfield" was not. The dashboard frontend is still unbuilt, but it starts from `fe/`'s proven plain-JS plumbing, not from zero — and the framework decision is effectively pre-made.
 
 ## Finding
 
@@ -164,9 +183,9 @@ This inquiry declared a Synthesis Trigger — it rests on prior findings and the
 
 ### DEFERRED
 
-- **What:** Build the frontend (framework + admin-shell kit choice, the components, wiring to the built `/admin` API), building the capability shim first as the keystone and the inbox framework once (so the per-lane panes plug in rather than becoming separate bespoke screens).
-  - **Gate:** when the frontend is revived — real money in play or first real staff use (condition-bound).
-  - **Why (if revived):** this finding fixes the design target so the build is correct the first time.
+- **What:** Build the staff-dashboard frontend as a **sibling of `fe/`** (e.g. `fe-admin/`), reusing `fe/`'s plain-JS `api()` + `/auth/refresh` + `localStorage`-token plumbing — **not greenfield, no framework decision** — then the components, wiring to the built `/admin` API + `/auth/me`, building the inbox framework once (so the per-lane panes plug in rather than becoming separate bespoke screens).
+  - **Gate:** when the frontend is built out — real money in play or first real staff use (condition-bound).
+  - **Why (if revived):** this finding fixes the design target so the build is correct the first time; reusing `fe/`'s plumbing means it starts from working auth/API conventions, not zero.
 
 - **What:** Build the real role-authority backend (a role field + role-aware gate + the action→role registry) and swap the shim's source to it.
   - **Gate:** first staff hire / when role separation is actually needed (condition-bound).
@@ -212,13 +231,13 @@ The design model survived testing; three claims were refined toward honesty, and
 
 ### Blocked
 
-- The frontend build is blocked until the frontend is revived (real money or first real staff use). The design is ready; the build is the next layer.
+- The *staff-dashboard* frontend build is blocked until real money or first real staff use. The design is ready; the build is the next layer — and it starts from `fe/`'s plain-JS plumbing, not greenfield (see the Correction).
 - Real role-scoping is blocked until a role field exists in the backend (first hire). The UI is built to absorb it via the shim with no rework.
 
 ### Refinement Triggers
 
-- **Member web-portal** — if a product decision gives Launchers/Jumpers a browser experience, that opens a *separate* app inquiry; it does not re-open this staff dashboard.
-- **The component kit / framework choice** — deliberately left open; decided at build time.
+- **Member web-portal** — **already exists** as `fe/` (the member dev web client). It is the separate app this finding scoped out — Launchers/Jumpers, public signup, a chat IA — and it does not re-open this staff dashboard. (The "greenfield" premise was wrong; see the Correction.)
+- **The component kit / framework choice** — effectively answered by precedent: `fe/` is plain JS, no build step. The staff dashboard should follow suit until it proves it needs a framework (see the Correction). No longer "open."
 - **The exact per-role home landing** — operator/moderator land on their Inbox, admin on the Board; the precise mapping is a build-time refinement.
 - **The KYC proof-byte PII-tier** — metadata-only now; re-opens when proof-byte viewing is genuinely needed.
 

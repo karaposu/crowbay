@@ -22,6 +22,9 @@ makemigration:
 seed:
 	cd src && ../$(VENV)/python -m db.seed
 
+seed-admin:
+	cd src && ../$(VENV)/python -m db.seed_admin
+
 lint:
 	$(VENV)/ruff check src && $(VENV)/ruff format --check src
 
@@ -41,4 +44,4 @@ up-bot:             # gateway + backend + bot
 down:
 	docker compose down
 
-.PHONY: run bot bot-logout test migrate makemigration seed lint format gateway up up-bot down
+.PHONY: run bot bot-logout test migrate makemigration seed seed-admin lint format gateway up up-bot down

@@ -8,6 +8,13 @@ _TMPDIR = tempfile.mkdtemp(prefix="cj_test_")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMPDIR}/test.db"
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production-0000000000")
 os.environ.setdefault("BOT_BRIDGE_SECRET", "test-bridge-secret")
+# Pin the deployment flags to a hermetic test baseline so the running .env (which
+# turns the loop + proof upload ON to run the pilot) never leaks into the suite.
+# Tests that exercise these set them explicitly (monkeypatch).
+os.environ["SETTLEMENT_BACKEND"] = "off"
+os.environ["COMMISSION_RATE"] = "0"
+os.environ["PROOF_UPLOAD_ENABLED"] = "False"
+os.environ["TG_FILE_LIMIT_MB"] = "750"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

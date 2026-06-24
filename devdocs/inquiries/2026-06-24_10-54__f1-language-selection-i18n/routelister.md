@@ -24,7 +24,7 @@
 | 6 | P4 · the language middleware (piggyback, no cache) | DEVELOP | HIGH | core | ✅ done — `LanguageMiddleware` (API + small per-proc cache) |
 | 7 | P5 · the call-site rework (~75 strings + the tail) | DEVELOP | MED | supporting | ✅ done — texts proxy + all flows/keyboards/tail |
 | 8 | P6 · the F1 picker (+ change-language affordance) | DEVELOP | HIGH | core | ✅ done — /start picker + /lang + 🌐 menu button |
-| 9 | P9 · the TR/RU translations (label-style) | DEVELOP | MED | supporting | ✅ done — full TR + RU written (~100 keys each). Optional: your brand/tone call (keep vs translate *Jumper/Launcher*; informal vs formal address) |
+| 9 | P9 · the TR/RU translations (label-style) | DEVELOP | MED | supporting | ✅ done + **founder-reviewed 2026-06-24: approved as-is** (brand terms kept English, informal address) |
 | 10 | Verify the user-reachable error subset | TEST | MED | supporting | ✋ not needed — founder decided server strings stay English for the pilot |
 | 11 | The T2 server tier (errors + notifications) | DEVELOP | MED | core·@post-dogfood | ✋ decided: **stays English for the pilot** (acceptable — errors/notifications only; localize later if wanted) |
 | 12 | The open founder-decisions (the dials) | CONSOLIDATE | MED | supporting | ✅ resolved — build-now · all-3 · explicit picker · dict backend |

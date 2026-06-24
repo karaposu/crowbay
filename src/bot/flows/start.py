@@ -47,11 +47,31 @@ async def cb_set_language(query: CallbackQuery, api: ApiClient) -> None:
     if lang not in i18n.LANGUAGES:
         await query.answer()
         return
+    # The onboarding-vs-change gate: the F2 explainer shows ONLY on the first
+    # language pick (the account had no language yet), never on a later /lang
+    # change or a returning /start. No schema flag needed — "had no language"
+    # is exactly "this is onboarding".
+    me = await api.me(query.from_user.id)
+    first_pick = not me.get("language")
     await api.set_language(query.from_user.id, lang)
     cache_language(query.from_user.id, lang)
     i18n.set_current_lang(lang)  # render this reply in the just-chosen language
     await query.answer()
+    if first_pick:
+        # F2 explainer (shown once) → the "Got it" button advances to welcome.
+        await query.message.answer(
+            texts.EXPLAINER_INTRO + "\n\n" + texts.EXPLAINER_USES,
+            reply_markup=keyboards.got_it_kb(),
+        )
+        return
+    # A /lang change: just confirm + the menu.
     await query.message.answer(texts.LANGUAGE_SET)
+    await query.message.answer(texts.WELCOME, reply_markup=keyboards.main_menu())
+
+
+@router.callback_query(F.data == keyboards.GOT_IT)
+async def cb_got_it(query: CallbackQuery) -> None:
+    await query.answer()
     await query.message.answer(texts.WELCOME, reply_markup=keyboards.main_menu())
 
 

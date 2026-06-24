@@ -3,7 +3,7 @@
 """Русский (Russian) catalog. Mirrors the keys in `en.py`. Self-reviewed /
 polished. Decisions: brand/role terms kept as English (Crowdjump, Jumper,
 Launcher, USDT); informal address (ты); counts label-style to avoid
-numeric-plural declension. A native pass is optional, not required."""
+numeric-plural declension. Founder reviewed 2026-06-24 — approved as-is."""
 
 STRINGS: dict[str, str] = {
     # --- core / menu ---
@@ -44,6 +44,29 @@ STRINGS: dict[str, str] = {
     "CHOOSE_LANGUAGE": "🌐 Choose your language / Dilinizi seçin / Выберите язык:",
     "LANGUAGE_SET": "✅ Язык установлен: <b>Русский</b>.",
     "BTN_CHANGE_LANGUAGE": "🌐 Язык",
+
+    # --- F2 onboarding explainer (shown once, after the first language pick) ---
+    "EXPLAINER_INTRO": (
+        "🐦 <b>Crowdjump — это рабочая сила из реальных, проверенных людей, "
+        "и ты сам выбираешь, кто именно.</b>\n\n"
+        "Реальные люди (возраст, город и интересы — на твой выбор) по-настоящему "
+        "выполняют задачу и подтверждают это на видео — никаких ботов, никаких фейков. "
+        "Поскольку вовлечённость <b>настоящая</b>, алгоритм воспринимает её как "
+        "настоящую. Именно это тебя и выделяет."
+    ),
+    "EXPLAINER_USES": (
+        "<b>С Crowdjump ты можешь:</b>\n\n"
+        "📈 Получить реальные лайки, подписки и просмотры от именно той аудитории, что "
+        "нужна — по возрасту, городу, даже вузу — чтобы обойти алгоритм, охватить гораздо "
+        "больше людей и, возможно, попасть в <b>Рекомендации</b>.\n\n"
+        "🧪 Показать своё приложение реальным пользователям — они правда его пробуют, "
+        "говорят, что думают, и некоторые могут остаться.\n\n"
+        "📊 Дать посту в LinkedIn или Reddit реальный охват и вовлечённость.\n\n"
+        "⭐ Получить честные отзывы от реальных людей, которые действительно пользуются "
+        "твоим продуктом или посещают твоё заведение.\n\n"
+        "…и многое другое."
+    ),
+    "BTN_GOT_IT": "Понятно — поехали 🚀",
 
     # --- browse / jump ---
     "BROWSE_EMPTY": "Сейчас нет открытых задач — загляни попозже!",

@@ -14,12 +14,12 @@
 
 | # | Direction | Engage | Pri | Ess | ✓ |
 |---|---|---|---|---|---|
-| 1 | Choose the copy variant (A full vs B punchy) | CONSOLIDATE | HIGH | core | |
-| 2 | Add the EXPLAINER catalog keys (en/tr/ru) | DEVELOP | HIGH | core | |
-| 3 | Build the F2 screen + the onboarding-vs-change gate | DEVELOP | HIGH | core | |
-| 4 | Founder TR review + RU check | DEVELOP | MED | supporting | |
+| 1 | Choose the copy variant (A full vs B punchy) | CONSOLIDATE | HIGH | core | ✅ founder chose **Variant A (full)** |
+| 2 | Add the EXPLAINER catalog keys (en/tr/ru) | DEVELOP | HIGH | core | ✅ done — EXPLAINER_INTRO/USES/BTN_GOT_IT × 3 langs (105 keys, guard green) |
+| 3 | Build the F2 screen + the onboarding-vs-change gate | DEVELOP | HIGH | core | ✅ done + live — shows once after first language pick; "Got it"→welcome; had-prior-language gate (no schema) |
+| 4 | Founder TR review + RU check | DEVELOP | MED | supporting | ✅ founder reviewed — **good as-is** (TR + RU approved) |
 | 5 | The optional how-it-works bridge line | CONSOLIDATE | LOW | peripheral | |
-| 6 | The review-disclosure operational item | DEVELOP | MED | core·@review-tasks | |
+| 6 | The review-disclosure operational item | DEVELOP | MED | core·@review-tasks | ✅ prepared — refine1 §8: FTC-disclosure copy (EN/TR/RU) + the honest caveat (disclosure ≠ platform-compliance) + gate-on-legal-review recommendation |
 | 7 | The legal/ToS + FTC posture review (the public gate) | INVESTIGATE-FRONTIER | HIGH | core·@public-launch | |
 | 8 | The value-bold / violation-silent rule (all copy) | CONSOLIDATE | MED | supporting | |
 | 9 | Consolidate the finding | CONSOLIDATE | HIGH | core | |

@@ -20,6 +20,7 @@ MENU_HELP = "menu:help"
 MENU_LANGUAGE = "menu:lang"
 CANCEL = "flow:cancel"
 LANG_PREFIX = "lang:"  # lang:en / lang:tr / lang:ru
+GOT_IT = "onboard:gotit"  # the F2 explainer's advance-to-welcome button
 
 
 def main_menu() -> InlineKeyboardMarkup:
@@ -53,6 +54,13 @@ def language_kb() -> InlineKeyboardMarkup:
             ]
             for code in LANGUAGES
         ]
+    )
+
+
+def got_it_kb() -> InlineKeyboardMarkup:
+    """The single 'Got it — let's go' button under the F2 explainer."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=t("BTN_GOT_IT"), callback_data=GOT_IT)]]
     )
 
 

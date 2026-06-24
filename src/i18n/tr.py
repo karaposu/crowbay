@@ -3,7 +3,7 @@
 """Türkçe (Turkish) catalog. Mirrors the keys in `en.py`. Polished pass done.
 Decisions (founder may override): brand/role terms kept as English
 (Crowdjump, Jumper, Launcher, USDT); informal address (sen); counts kept
-label-style. Founder (TR-native) may still tweak tone/brand wording."""
+label-style. Founder (TR-native) reviewed 2026-06-24 — approved as-is."""
 
 STRINGS: dict[str, str] = {
     # --- core / menu ---
@@ -43,6 +43,28 @@ STRINGS: dict[str, str] = {
     "CHOOSE_LANGUAGE": "🌐 Choose your language / Dilinizi seçin / Выберите язык:",
     "LANGUAGE_SET": "✅ Dil <b>Türkçe</b> olarak ayarlandı.",
     "BTN_CHANGE_LANGUAGE": "🌐 Dil",
+
+    # --- F2 onboarding explainer (shown once, after the first language pick) ---
+    "EXPLAINER_INTRO": (
+        "🐦 <b>Crowdjump sana gerçek, doğrulanmış insanlardan oluşan bir iş gücü verir — "
+        "ve kimin yapacağını sen seçersin.</b>\n\n"
+        "Gerçek insanlar (seçtiğin yaş, şehir ve ilgi alanları) görevi gerçekten yapar ve "
+        "videoyla kanıtlar — bot yok, sahte yok. Etkileşim <b>gerçek</b> olduğu için, "
+        "algoritma da onu gerçek olarak görür. Seni öne çıkaran şey budur."
+    ),
+    "EXPLAINER_USES": (
+        "<b>Crowdjump ile şunları yapabilirsin:</b>\n\n"
+        "📈 Tam istediğin kitleden gerçek beğeni, takip ve görüntülenme al — yaşa, şehre, "
+        "hatta üniversiteye göre — böylece algoritmayı aşabilir, çok daha fazla kişiye "
+        "ulaşabilir, hatta <b>Keşfet</b>'e bile düşebilirsin.\n\n"
+        "🧪 Uygulamanı gerçek kullanıcılara denet — gerçekten kullanır, ne düşündüklerini "
+        "söyler, bazıları kalıcı olabilir.\n\n"
+        "📊 Bir LinkedIn ya da Reddit gönderine gerçek erişim ve etkileşim kazandır.\n\n"
+        "⭐ Ürününü gerçekten kullanan ya da mekânını ziyaret eden gerçek insanlardan "
+        "dürüst yorumlar al.\n\n"
+        "…ve çok daha fazlası."
+    ),
+    "BTN_GOT_IT": "Anladım — başlayalım 🚀",
 
     # --- browse / jump ---
     "BROWSE_EMPTY": "Şu anda açık görev yok — birazdan tekrar bak!",

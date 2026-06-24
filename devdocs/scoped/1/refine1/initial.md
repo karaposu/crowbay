@@ -185,3 +185,35 @@ The F1 deep-dive (`devdocs/inquiries/2026-06-24_10-54__f1-language-selection-i18
 - ▶ **Next:** the proof-capture file-flow check (a real recording through the bot), then the invited trilingual pilot.
 
 **What this resolves for refine-1:** the open question in §5 ("spec only, or start implementing — onboarding first?") is now answered — **neither yet.** The onboarding track (F1–F6) is *parked* behind the money-loop dogfood and *gated* to the invited pilot. This report stands as the design spec; the build waits for its slot. The immediate next move is **the money-loop dogfood (step 1 above)**, not anything in this report.
+
+---
+
+## 8. Review-task compliance — PREPARED (for the F4–F6 build)
+
+> Engaged from the F2 deep-dive's onward route-field (route 6, "the review-disclosure operational item"), `devdocs/inquiries/2026-06-24_16-06__f2-explainer-value-message/routelister.md`. Recorded here, not in the bot, because **review-type tasks don't exist yet** — F4 (template chooser) and F6 (per-platform rules) are *specs in this report*, not code. This bakes the requirement in **before** the template is built, so it isn't retrofitted afterward. The F2 explainer copy already handles reviews carefully (careful wording, never the lead); this is the operational backing for that.
+
+**The headline the founder should see: reviews are the single highest-compliance-risk template — riskier than engagement or app-testing.** Two *separate* problems stack on review tasks, and only one of them is fixable with copy:
+
+| Problem | Who | Disclosure fixes it? |
+|---|---|---|
+| **Undisclosed material connection** (paid, didn't say so) | FTC (US law, 2024 fake-review rule) | ✅ **Yes** — the disclosure below satisfies this. |
+| **Incentivized reviews banned outright** | Google / Yelp / Trustpilot **platform policy** | ❌ **No** — these prohibit paid/incentivized reviews *disclosed or not*. A correctly-disclosed paid review **still violates Google's policy.** |
+
+So the disclosure is **necessary but not sufficient.** It makes a review task *FTC-honest*; it does **not** make it *platform-compliant*. This is the same shape as the F2 critique headline (the words can maximize defensibility but can't confer immunity) — here it's sharper, because for reviews the platform ban is categorical, not gray.
+
+**(a) The gate — only when review tasks go live.** This requirement and copy activate **only if/when** the F4 "Google Maps reviews" template (and any other review template) is actually built. Until then it's a prepared spec, not an active obligation.
+
+**(b) The FTC disclosure requirement.** When a review template ships, the review-*task* must carry a material-connection disclosure that the Jumper applies to the review itself (#ad / "I was compensated"), plus an honesty constraint (the review must reflect genuine experience — never "leave 5 stars"). Drafted copy, ready to become catalog keys (`REVIEW_DISCLOSURE_*`) when the template is built:
+
+- **EN:** `⚠️ This is a paid task. If you leave a review, you must clearly state you were compensated (e.g. add "#ad" or "I received compensation for this review"). Reviews must be honest and based on genuine experience — never post a rating you don't mean.`
+- **TR (draft):** `⚠️ Bu ücretli bir görevdir. Bir değerlendirme bırakırsan, karşılığında ödeme aldığını açıkça belirtmelisin (örn. "#reklam" ekle veya "Bu değerlendirme için ödeme aldım" yaz). Değerlendirmeler dürüst ve gerçek deneyime dayalı olmalı — hissetmediğin bir puanı asla verme.`
+- **RU (draft):** `⚠️ Это оплачиваемое задание. Если вы оставляете отзыв, вы обязаны прямо указать, что получили вознаграждение (напр. добавьте "#реклама" или «Я получил вознаграждение за этот отзыв»). Отзывы должны быть честными и основанными на реальном опыте — никогда не ставьте оценку, которой не считаете.`
+
+  (TR/RU are drafts — founder-owned final pass, same as all marketing copy.)
+
+**(c) The honest caveat + recommendation.** Because disclosure ≠ platform-compliance, **do not treat the disclosure copy as clearing review tasks to launch.** Recommendation:
+  1. **Gate review tasks on the legal/ToS review** (the F2 route 7 public-launch gate, and §5 open-question 5 here) — they cannot ship on copy alone.
+  2. **Consider deferring or de-scoping review templates** from the *first* launch template set. F4's other options (social engagement, app-testing) are materially lower-risk; engagement/app-testing can lead while reviews wait for the legal call.
+  3. If review tasks do ship, the disclosure above is **mandatory**, not optional — it's the floor, not the ceiling.
+
+**Status:** prepared / phase-gated `@review-tasks`. No code, no active obligation today; this is the requirement + the risk flag, sitting where the F4–F6 build will read it.

@@ -47,6 +47,28 @@ STRINGS: dict[str, str] = {
     "LANGUAGE_SET": "✅ Language set to <b>English</b>.",
     "BTN_CHANGE_LANGUAGE": "🌐 Language",
 
+    # --- F2 onboarding explainer (shown once, after the first language pick) ---
+    "EXPLAINER_INTRO": (
+        "🐦 <b>Crowdjump gives you a workforce of real, verified people — "
+        "and you choose exactly who.</b>\n\n"
+        "Real people (the age, city and interests you pick) genuinely do the task and "
+        "prove it on video — no bots, no fakes. Because the engagement is <b>real</b>, "
+        "the algorithm reads it as real. That's what makes you stand out."
+    ),
+    "EXPLAINER_USES": (
+        "<b>With Crowdjump you can:</b>\n\n"
+        "📈 Get real likes, follows & views from exactly the crowd you want — by age, "
+        "city, even campus — so you can get past the algorithm, reach far more people, "
+        "and maybe even land in Discover.\n\n"
+        "🧪 Put your app in front of real users — they genuinely try it, tell you what "
+        "they think, and some may stick around.\n\n"
+        "📊 Give a LinkedIn or Reddit post real reach and traction.\n\n"
+        "⭐ Get honest reviews from real people who actually use your product or visit "
+        "your place.\n\n"
+        "…and a lot more."
+    ),
+    "BTN_GOT_IT": "Got it — let's go 🚀",
+
     # --- browse / jump -------------------------------------------------------
     "BROWSE_EMPTY": "No open tasks right now — check back soon!",
     "BROWSE_CARD": (

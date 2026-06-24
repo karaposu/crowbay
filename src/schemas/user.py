@@ -9,6 +9,10 @@ class NotificationPrefs(BaseModel):
     muted: bool
 
 
+class LanguagePref(BaseModel):
+    language: str  # "en" | "tr" | "ru" — validated against i18n.LANGUAGES in the route
+
+
 class NotificationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -37,6 +41,7 @@ class UserMe(BaseModel):
     phone_number: str | None = None  # set only after OTP verification
     is_phone_verified: bool = False
     notifications_muted: bool = False
+    language: str | None = None  # "en"|"tr"|"ru"; None = not chosen yet
     created_at: datetime
     verifications: list[VerificationSummary] = []
     trust_score: float | None = None  # placeholder until the trust component lands

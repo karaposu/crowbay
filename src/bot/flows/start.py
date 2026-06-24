@@ -2,6 +2,7 @@
 
 """Entry points: /start, /help, /cancel, /profile and their menu buttons."""
 
+import i18n
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
@@ -9,6 +10,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import keyboards, texts
 from bot.api_client import ApiClient
+from bot.middleware import cache_language
 
 router = Router(name="start")
 
@@ -18,7 +20,39 @@ async def cmd_start(message: Message, api: ApiClient, state: FSMContext) -> None
     await state.clear()  # /start always escapes any flow
     user = message.from_user
     await api.ensure_account(user.id, user.username)
+    me = await api.me(user.id)
+    if not me.get("language"):
+        # First contact: no language chosen yet. Show the picker before the
+        # welcome (the middleware already seeded the current language from
+        # Telegram's language_code, so this prompt renders sensibly).
+        await message.answer(texts.CHOOSE_LANGUAGE, reply_markup=keyboards.language_kb())
+        return
     await message.answer(texts.WELCOME, reply_markup=keyboards.main_menu())
+
+
+@router.message(Command("lang"))
+async def cmd_lang(message: Message) -> None:
+    await message.answer(texts.CHOOSE_LANGUAGE, reply_markup=keyboards.language_kb())
+
+
+@router.callback_query(F.data == keyboards.MENU_LANGUAGE)
+async def cb_language(query: CallbackQuery) -> None:
+    await query.answer()
+    await query.message.answer(texts.CHOOSE_LANGUAGE, reply_markup=keyboards.language_kb())
+
+
+@router.callback_query(F.data.startswith(keyboards.LANG_PREFIX))
+async def cb_set_language(query: CallbackQuery, api: ApiClient) -> None:
+    lang = query.data.removeprefix(keyboards.LANG_PREFIX)
+    if lang not in i18n.LANGUAGES:
+        await query.answer()
+        return
+    await api.set_language(query.from_user.id, lang)
+    cache_language(query.from_user.id, lang)
+    i18n.set_current_lang(lang)  # render this reply in the just-chosen language
+    await query.answer()
+    await query.message.answer(texts.LANGUAGE_SET)
+    await query.message.answer(texts.WELCOME, reply_markup=keyboards.main_menu())
 
 
 @router.message(Command("help"))
@@ -44,7 +78,7 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data == keyboards.CANCEL)
 async def cb_cancel(query: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await query.answer("Cancelled")
+    await query.answer(texts.CB_CANCELLED)
     await query.message.answer(texts.CANCELLED)
 
 

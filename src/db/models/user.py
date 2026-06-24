@@ -45,6 +45,12 @@ class User(Base):
     phone_number = Column(String(20), unique=True, nullable=True, index=True)
     phone_verified_at = Column(DateTime(timezone=True), nullable=True)
     notifications_muted = Column(Boolean, nullable=False, default=False)
+    # The member's chosen UI language ("en" | "tr" | "ru"). NULL = not chosen
+    # yet (the bot seeds a default from Telegram's language_code and shows the
+    # picker). The shared home for language so BOTH the bot and the server
+    # (notifications/errors) render in the user's language. Mirrors the
+    # per-user-preference shape of notifications_muted.
+    language = Column(String(8), nullable=True)
     # Reserved PLATFORM account: the "system" user that holds the commission reserve
     # and is the counterparty for platform-absorbed dispute losses. Exactly one row;
     # not a marketplace participant (no launcher/jumper actions) and excluded from the

@@ -89,6 +89,10 @@ class ApiClient:
     async def me(self, tg_id: int) -> dict:
         return await self._request("GET", "/users/me", tg_id)
 
+    async def set_language(self, tg_id: int, language: str) -> dict:
+        return await self._request(
+            "POST", "/users/me/language", tg_id, json={"language": language})
+
     async def launch_task(self, tg_id: int, payload: dict) -> dict:
         return await self._request("POST", "/tasks", tg_id, json=payload)
 

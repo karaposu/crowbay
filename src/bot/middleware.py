@@ -7,9 +7,60 @@ from typing import Any
 from aiogram import BaseMiddleware, Bot
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
+import i18n
 from bot import texts
 
 logger = logging.getLogger(__name__)
+
+
+# Per-process cache: telegram_id -> resolved language code. The bot owns no DB,
+# so language is fetched from the account via the API; the cache avoids an API
+# round-trip on every update. The language picker writes through it.
+_lang_cache: dict[int, str] = {}
+
+
+def cache_language(telegram_id: int, language: str) -> None:
+    """Write-through after the picker sets a language, so the next update
+    renders in it immediately (no API re-fetch)."""
+    _lang_cache[telegram_id] = i18n.normalize(language)
+
+
+def forget_language(telegram_id: int) -> None:
+    """Drop a cached language so the next update re-resolves from the account
+    (called on /start, so a language changed elsewhere is picked up)."""
+    _lang_cache.pop(telegram_id, None)
+
+
+class LanguageMiddleware(BaseMiddleware):
+    """Resolve the user's language once per update and set it for the i18n
+    accessor, so every `texts.NAME` / `t("KEY")` in the handler renders in
+    their language. Outermost middleware (even rejects/flood notices localize).
+
+    Resolution order: the account's chosen language → Telegram's `language_code`
+    hint → English. Never blocks an update — any failure falls back to English.
+    """
+
+    async def __call__(self, handler, event: TelegramObject, data: dict[str, Any]) -> Any:
+        user = getattr(event, "from_user", None)
+        lang = i18n.DEFAULT_LANG
+        if user is not None:
+            lang = _lang_cache.get(user.id)
+            if lang is None:
+                lang = await self._resolve(data.get("api"), user)
+                _lang_cache[user.id] = lang
+        i18n.set_current_lang(lang)
+        return await handler(event, data)
+
+    @staticmethod
+    async def _resolve(api: Any, user: Any) -> str:
+        if api is not None:
+            try:
+                me = await api.me(user.id)  # bridges the account if needed
+                if me.get("language"):
+                    return i18n.normalize(me["language"])
+            except Exception:  # noqa: BLE001 — language must never block an update
+                logger.debug("language fetch failed for %s; using fallback", user.id)
+        return i18n.resolve_language_code(getattr(user, "language_code", None)) or i18n.DEFAULT_LANG
 
 
 class PrivateChatOnlyMiddleware(BaseMiddleware):
@@ -70,9 +121,9 @@ class FloodGuardMiddleware(BaseMiddleware):
             if user.id not in self._notified:
                 self._notified.add(user.id)
                 if isinstance(event, Message):
-                    await event.answer("Easy there — give me a second. 🐦")
+                    await event.answer(texts.FLOOD_MSG)
                 elif isinstance(event, CallbackQuery):
-                    await event.answer("Slow down a little 🐦")
+                    await event.answer(texts.FLOOD_CALLBACK)
             return None
 
         self._notified.discard(user.id)

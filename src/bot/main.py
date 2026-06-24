@@ -17,7 +17,12 @@ from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 
 from bot.api_client import ApiClient
-from bot.middleware import FloodGuardMiddleware, PrivateChatOnlyMiddleware, error_handler
+from bot.middleware import (
+    FloodGuardMiddleware,
+    LanguageMiddleware,
+    PrivateChatOnlyMiddleware,
+    error_handler,
+)
 from config import settings
 
 logger = logging.getLogger(__name__)
@@ -27,6 +32,9 @@ def build_dispatcher(api: ApiClient) -> Dispatcher:
     dp = Dispatcher()
     dp["api"] = api  # injected into handlers as the `api` argument
 
+    # Outermost: resolve + set the user's language before anything renders.
+    dp.message.middleware(LanguageMiddleware())
+    dp.callback_query.middleware(LanguageMiddleware())
     dp.message.middleware(PrivateChatOnlyMiddleware())
     dp.callback_query.middleware(PrivateChatOnlyMiddleware())
     flood = FloodGuardMiddleware()

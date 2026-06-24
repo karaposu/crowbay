@@ -32,7 +32,7 @@ def render_tasks(tasks: list[dict]) -> tuple[str, InlineKeyboardMarkup | None]:
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text=f"👥 Jumpers of #{t['id']}",
+                    text=texts.BTN_JUMPERS_OF.format(id=t['id']),
                     callback_data=f"{JUMPERS_PREFIX}{t['id']}",
                 )
             ]
@@ -55,11 +55,11 @@ def render_jumps(task_id: int, jumps: list[dict]) -> tuple[str, InlineKeyboardMa
             buttons.append(
                 [
                     InlineKeyboardButton(
-                        text=f"✅ Approve {j['jumper_id']}",
+                        text=texts.BTN_APPROVE_JUMPER.format(id=j['jumper_id']),
                         callback_data=f"{APPROVE_PREFIX}{task_id}:{j['id']}",
                     ),
                     InlineKeyboardButton(
-                        text=f"❌ Decline {j['jumper_id']}",
+                        text=texts.BTN_DECLINE_JUMPER.format(id=j['jumper_id']),
                         callback_data=f"{REJECT_PREFIX}{task_id}:{j['id']}",
                     ),
                 ]
@@ -117,7 +117,7 @@ async def cb_approve(query: CallbackQuery, api: ApiClient) -> None:
         return
     task_id, jump_id = pair
     await api.approve_jump(query.from_user.id, task_id, jump_id)
-    await query.answer("Approved ✅")
+    await query.answer(texts.CB_APPROVED)
     await _show_jumps(query.message, api, query.from_user.id, task_id)
 
 
@@ -129,5 +129,5 @@ async def cb_reject(query: CallbackQuery, api: ApiClient) -> None:
         return
     task_id, jump_id = pair
     await api.reject_jump(query.from_user.id, task_id, jump_id)
-    await query.answer("Declined")
+    await query.answer(texts.CB_DECLINED)
     await _show_jumps(query.message, api, query.from_user.id, task_id)

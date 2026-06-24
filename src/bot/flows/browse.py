@@ -26,27 +26,27 @@ def card_text(task: dict, index: int, total: int) -> str:
         you_earn=task["you_earn"],
         num_jumpers=task["num_jumpers"],
         category=task["category"] or "general",
-        approval="manual approval" if task["accept_jumpers_manually"] else "auto-accept",
+        approval=texts.APPROVAL_MANUAL if task["accept_jumpers_manually"] else texts.APPROVAL_AUTO,
     )
 
 
 def card_kb(task: dict, page: int, total: int) -> InlineKeyboardMarkup:
     nav: list[InlineKeyboardButton] = []
     if page > 1:
-        nav.append(InlineKeyboardButton(text="⬅️ Prev", callback_data=f"{PAGE_PREFIX}{page - 1}"))
+        nav.append(InlineKeyboardButton(text=texts.BTN_PREV, callback_data=f"{PAGE_PREFIX}{page - 1}"))
     if page < total:
-        nav.append(InlineKeyboardButton(text="Next ➡️", callback_data=f"{PAGE_PREFIX}{page + 1}"))
+        nav.append(InlineKeyboardButton(text=texts.BTN_NEXT, callback_data=f"{PAGE_PREFIX}{page + 1}"))
     rows = []
     if nav:
         rows.append(nav)
     rows.append(
         [
             InlineKeyboardButton(
-                text="🐦 Jump on this", callback_data=f"{JUMP_PREFIX}{task['id']}:{page}"
+                text=texts.BTN_JUMP_ON, callback_data=f"{JUMP_PREFIX}{task['id']}:{page}"
             )
         ]
     )
-    rows.append([InlineKeyboardButton(text="↩️ Menu", callback_data="br:menu")])
+    rows.append([InlineKeyboardButton(text=texts.BTN_MENU, callback_data="br:menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -106,10 +106,10 @@ async def cb_jump(query: CallbackQuery, api: ApiClient) -> None:
         jump = await api.jump(query.from_user.id, task_id)
     except ApiError as e:
         # full / duplicate / own task — show why, keep browsing
-        await query.answer(f"Can't jump: {e.detail}", show_alert=True)
+        await query.answer(texts.CANT_JUMP_PREFIX.format(detail=e.detail), show_alert=True)
         return
 
-    await query.answer("Jumped! 🐦")
+    await query.answer(texts.CB_JUMPED)
     done_text = (texts.JUMP_PENDING if jump["status"] == "pending" else texts.JUMP_ACTIVE).format(
         task_id=task_id
     )

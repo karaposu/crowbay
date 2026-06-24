@@ -1,12 +1,19 @@
 # filepath: src/routers/users.py
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from db.deps import get_db
 from db.models import User
+from i18n import LANGUAGES
 from routers.deps import get_current_user
-from schemas.user import NotificationPrefs, NotificationRead, UserMe, VerificationSummary
+from schemas.user import (
+    LanguagePref,
+    NotificationPrefs,
+    NotificationRead,
+    UserMe,
+    VerificationSummary,
+)
 from services import attributes, notifications
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -34,6 +41,19 @@ def set_notification_prefs(
     return NotificationPrefs(muted=body.muted)
 
 
+@router.post("/me/language", response_model=LanguagePref)
+def set_language(
+    body: LanguagePref,
+    user: User = Depends(get_current_user),
+) -> LanguagePref:
+    """Set the caller's UI language. The bot's language picker writes here;
+    the value then flows back on /users/me and into server-rendered copy."""
+    if body.language not in LANGUAGES:
+        raise HTTPException(status_code=422, detail=f"unsupported language: {body.language}")
+    user.language = body.language
+    return LanguagePref(language=body.language)
+
+
 @router.get("/me", response_model=UserMe)
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> UserMe:
     verifications = attributes.list_user_verifications(db, user.id)
@@ -46,6 +66,7 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)) ->
         phone_number=user.phone_number,
         is_phone_verified=user.phone_verified_at is not None,
         notifications_muted=user.notifications_muted,
+        language=user.language,
         created_at=user.created_at,
         verifications=[
             VerificationSummary(

@@ -32,14 +32,14 @@ def render(participations: list[dict]) -> tuple[str, InlineKeyboardMarkup | None
         if jump["status"] in ("pending", "active"):
             row = [
                 InlineKeyboardButton(
-                    text=f"🏳️ Forfeit #{task['id']}",
+                    text=texts.BTN_FORFEIT.format(id=task['id']),
                     callback_data=f"{FORFEIT_PREFIX}{task['id']}",
                 )
             ]
             if jump["status"] == "active":
                 row.append(
                     InlineKeyboardButton(
-                        text=f"📤 Submit proof #{task['id']}",
+                        text=texts.BTN_SUBMIT_PROOF.format(id=task['id']),
                         callback_data=f"{SUBMIT_PREFIX}{task['id']}",
                     )
                 )
@@ -76,6 +76,6 @@ async def cb_forfeit(query: CallbackQuery, api: ApiClient) -> None:
         await query.answer()
         return
     await api.forfeit(query.from_user.id, task_id)
-    await query.answer("Forfeited")
+    await query.answer(texts.CB_FORFEITED)
     await query.message.answer(texts.FORFEITED_OK.format(task_id=task_id))
     await _show(query.message, api, query.from_user.id)

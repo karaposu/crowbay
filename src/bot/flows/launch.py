@@ -58,16 +58,16 @@ RESTART = "lf:restart"
 
 
 def _skip_location_kb() -> InlineKeyboardMarkup:
-    return keyboards.options_kb([("🌍 Anywhere (skip)", SKIP_LOCATION)])
+    return keyboards.options_kb([(texts.OPT_ANYWHERE, SKIP_LOCATION)])
 
 
 def _age_kb() -> InlineKeyboardMarkup:
     return keyboards.options_kb(
         [
-            ("18–25", f"{AGE_PREFIX}18-25"),
-            ("25–35", f"{AGE_PREFIX}25-35"),
-            ("18+", f"{AGE_PREFIX}18-"),
-            ("Any age (skip)", f"{AGE_PREFIX}skip"),
+            (texts.OPT_AGE_18_25, f"{AGE_PREFIX}18-25"),
+            (texts.OPT_AGE_25_35, f"{AGE_PREFIX}25-35"),
+            (texts.OPT_AGE_18_PLUS, f"{AGE_PREFIX}18-"),
+            (texts.OPT_AGE_ANY, f"{AGE_PREFIX}skip"),
         ]
     )
 
@@ -75,22 +75,22 @@ def _age_kb() -> InlineKeyboardMarkup:
 def _gender_kb() -> InlineKeyboardMarkup:
     return keyboards.options_kb(
         [
-            ("Female", f"{GENDER_PREFIX}female"),
-            ("Male", f"{GENDER_PREFIX}male"),
-            ("Any (skip)", f"{GENDER_PREFIX}skip"),
+            (texts.OPT_FEMALE, f"{GENDER_PREFIX}female"),
+            (texts.OPT_MALE, f"{GENDER_PREFIX}male"),
+            (texts.OPT_GENDER_ANY, f"{GENDER_PREFIX}skip"),
         ]
     )
 
 
 def _deadline_kb() -> InlineKeyboardMarkup:
-    return keyboards.options_kb([("No deadline (skip)", SKIP_DEADLINE)])
+    return keyboards.options_kb([(texts.OPT_NO_DEADLINE, SKIP_DEADLINE)])
 
 
 def _manual_kb() -> InlineKeyboardMarkup:
     return keyboards.options_kb(
         [
-            ("⚡ Auto-accept Jumpers", f"{MANUAL_PREFIX}no"),
-            ("✅ I'll approve each Jumper", f"{MANUAL_PREFIX}yes"),
+            (texts.OPT_AUTO_ACCEPT, f"{MANUAL_PREFIX}no"),
+            (texts.OPT_MANUAL_APPROVE, f"{MANUAL_PREFIX}yes"),
         ]
     )
 
@@ -98,8 +98,8 @@ def _manual_kb() -> InlineKeyboardMarkup:
 def _confirm_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🚀 Launch it", callback_data=CONFIRM)],
-            [InlineKeyboardButton(text="↩️ Start over", callback_data=RESTART)],
+            [InlineKeyboardButton(text=texts.OPT_LAUNCH_IT, callback_data=CONFIRM)],
+            [InlineKeyboardButton(text=texts.OPT_START_OVER, callback_data=RESTART)],
             keyboards.cancel_row(),
         ]
     )
@@ -149,7 +149,7 @@ def summary_text(data: dict, audience: str | None = None, warnings: list[str] | 
         parts.append(data["gender"])
     filters_line = ", ".join(parts) if parts else "anyone"
     deadline_line = f"{data['deadline_days']} days" if data.get("deadline_days") else "none"
-    approval = "manual approval" if data.get("manual") else "auto-accept"
+    approval = texts.APPROVAL_MANUAL if data.get("manual") else texts.APPROVAL_AUTO
     text = texts.LAUNCH_SUMMARY.format(
         desc=data["desc"],
         budget=data["budget"],
@@ -191,7 +191,7 @@ async def cb_launch(query: CallbackQuery, state: FSMContext) -> None:
 
 @router.callback_query(F.data == RESTART)
 async def cb_restart(query: CallbackQuery, state: FSMContext) -> None:
-    await query.answer("Starting over")
+    await query.answer(texts.CB_STARTING_OVER)
     await _begin(query.message, state)
 
 
@@ -431,7 +431,7 @@ async def _show_card(message: Message, state: FSMContext, draft: dict) -> None:
     """Render the draft's card and arm the clarify state with its chips."""
     if draft.get("card") is None:  # clarifier off / no card → nothing to show
         await state.clear()
-        await message.answer("Task created.", reply_markup=keyboards.main_menu())
+        await message.answer(texts.CARD_TASK_CREATED, reply_markup=keyboards.main_menu())
         return
     text, kb, chips = card_view.render_card(draft["card"])
     await state.set_state(LaunchFlow.clarify)
@@ -449,7 +449,7 @@ async def cb_card_approve(query: CallbackQuery, state: FSMContext, api: ApiClien
     try:
         task = await api.approve_draft(query.from_user.id, data["draft_id"])
     except ApiError as e:
-        await query.message.answer(f"Can't launch yet: {e.detail}")
+        await query.message.answer(texts.CARD_CANT_LAUNCH.format(detail=e.detail))
         return
     await state.clear()
     await query.message.answer(
@@ -478,7 +478,7 @@ async def cb_card_answer(query: CallbackQuery, state: FSMContext) -> None:
     chip = data["chips"][int(query.data.removeprefix(card_view.CARD_ANSWER))]
     await state.update_data(pending_code=chip["entry_code"])
     await state.set_state(LaunchFlow.clarify_answer)
-    await query.message.answer("Type your answer:")
+    await query.message.answer(texts.CLARIFY_ASK_ANSWER)
 
 
 @router.message(LaunchFlow.clarify_answer, F.text)
@@ -494,7 +494,7 @@ async def step_clarify_answer(message: Message, state: FSMContext, api: ApiClien
 async def cb_card_edit(query: CallbackQuery, state: FSMContext) -> None:
     await query.answer()
     await state.set_state(LaunchFlow.clarify_edit)
-    await query.message.answer("Reword your task — what should Jumpers do?")
+    await query.message.answer(texts.CLARIFY_ASK_EDIT)
 
 
 @router.message(LaunchFlow.clarify_edit, F.text)
@@ -515,4 +515,4 @@ async def cb_card_cancel(query: CallbackQuery, state: FSMContext, api: ApiClient
     except ApiError:
         pass
     await state.clear()
-    await query.message.answer("Cancelled.", reply_markup=keyboards.main_menu())
+    await query.message.answer(texts.CARD_CANCELLED, reply_markup=keyboards.main_menu())

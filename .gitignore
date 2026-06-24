@@ -158,3 +158,6 @@ cython_debug/
 *.db
 *.db-wal
 *.db-shm
+
+# debug screenshots (local first-run evidence, not source)
+debug_ss/

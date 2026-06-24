@@ -11,6 +11,8 @@ up from state when tapped.
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from i18n import t
+
 CARD_APPROVE = "cl:ap"
 CARD_CANCEL = "cl:cx"
 CARD_EDIT = "cl:ed"
@@ -63,11 +65,11 @@ def render_card(card: dict) -> tuple[str, InlineKeyboardMarkup, list[dict]]:
     # action row
     actions: list[InlineKeyboardButton] = []
     if not card.get("cta_locked") and card["archetype"] in ("green", "clarify", "transform"):
-        actions.append(InlineKeyboardButton(text="🚀 Launch as understood",
+        actions.append(InlineKeyboardButton(text=t("CARD_LAUNCH_UNDERSTOOD"),
                                             callback_data=CARD_APPROVE))
     if card["archetype"] in ("green", "clarify", "transform", "decline_repair"):
-        actions.append(InlineKeyboardButton(text="✏️ Edit", callback_data=CARD_EDIT))
-    actions.append(InlineKeyboardButton(text="✖️ Cancel", callback_data=CARD_CANCEL))
+        actions.append(InlineKeyboardButton(text=t("CARD_EDIT_BTN"), callback_data=CARD_EDIT))
+    actions.append(InlineKeyboardButton(text=t("BTN_CANCEL"), callback_data=CARD_CANCEL))
     rows.append(actions)
 
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows), chips
